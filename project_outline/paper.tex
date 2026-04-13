@@ -43,6 +43,7 @@
 \newcommand{\cF}{\mathcal{F}}
 \newcommand{\cQ}{\mathcal{Q}}
 \newcommand{\cA}{\mathcal{A}}
+\newcommand{\cX}{\mathcal{X}}
 \newcommand{\ind}{\mathbf{1}}
 \newcommand{\cP}{\mathcal{P}}
 \newcommand{\bY}{\bar{Y}}
@@ -84,12 +85,12 @@ However, clinical treatment planning has two features that point-target ELBO opt
 \vspace{-0.8em}
 \paragraph{Path safety, not just terminal achievement.} ELBO-based planning evaluates only the terminal outcome~$Y_{t+\tau}$, ignoring intermediate states. A regimen that produces dangerous toxicity at step~$t{+}3$ before recovering may rank identically to a safe one. In clinical practice, intermediate safety violations are unacceptable.
 
-These concerns arise naturally from the reach-avoid control literature~\citep{mitchell2005reach, fisac2015reach}, where the objective is to steer a dynamical system into a target set while avoiding unsafe regions throughout the trajectory. Figure~\ref{fig:concept} illustrates the distinction: ELBO-based selection picks the sequence with the best terminal loss (D), ignoring its unsafe intermediate path, while reach-avoid constrained selection picks the best ELBO among sequences with safe trajectories (A).
+These concerns arise naturally from the reach-avoid control literature~\citep{mitchell2005reach, fisac2015reach}, where the objective is to steer a dynamical system into a target set while avoiding unsafe regions throughout the trajectory. Figure~\ref{fig:concept} illustrates the gap and our fix: point-target ELBO can rank an intervention sequence first even when it leaves the safety set at an intermediate step, while a post-hoc reach-avoid filter applied to the same ELBO-ranked candidates recovers a plan that both reaches the target range and stays safe throughout, with no retraining and no model changes.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{../lightning-hydra-template-main/src/reach_avoid/figures/rc7_figure1_concept.pdf}
-\caption{\textbf{Reach-avoid vs.\ point-target selection.} Left: ELBO picks D (closest to $Y^*$) despite its safety violation. Right: RA-constrained selection restricts to feasible sequences and selects the best ELBO among them (A). D is rejected for violating safety; C for missing the target.}
+\caption{\textbf{Reach-avoid constrained selection as a post-hoc safety layer.} \textbf{(a)}~\emph{The problem.} Predicted outcome trajectories under two candidate intervention sequences. The point-target ELBO winner (orange) lands close to the target $Y^{\star}$ but spikes outside the safety set $\mathcal{S}$ at $t{+}3$ (red~$\times$); the reach-avoid–selected plan (green) stays inside $\mathcal{S}$ at every step and terminates inside the target range $\mathcal{T}$. ELBO ranking, which scores only the terminal step, treats the unsafe trajectory as best. \textbf{(b)}~\emph{Our fix.} A post-hoc reach-avoid feasibility filter is inserted between the base variational planner and the final plan: among ELBO-ranked candidates $\{\bar a_i\}$ generated from the patient history $\bar H_t$, we keep only those whose predicted trajectory satisfies $Y_{t+\tau}[\bar a]\in\mathcal{T}$ and $Y_s[\bar a]\in\mathcal{S}$ for all $s$, and return $\bar a^{*}=\arg\min_{\bar a\in\mathcal{F}_{\mathrm{RA}}}\mathrm{ELBO}(\bar a)$, with fallback to unconstrained ELBO when $\mathcal{F}_{\mathrm{RA}}=\varnothing$. The filter is model-agnostic and requires no retraining; on the Cancer simulator it lifts VCIP safety from $84.6\%$ to $95.6\%$ ($+11.0$~pp), and on MIMIC-III diastolic blood pressure ($\tau{=}5$) from $81.2\%$ to $99.2\%$ ($+18.0$~pp).}
 \label{fig:concept}
 \end{figure}
 
@@ -779,7 +780,7 @@ Since $C_d$ scales with the squared diameter of the outcome support (e.g., $C_d 
 
 \textbf{Part (c): Strict improvement via boundary mass decomposition.}
 
-Decompose the outcome space into three regions relative to $\cT$: the \emph{interior} $\cT^\circ_\epsilon$ (distance $> \epsilon$ from $\partial \cT$), the \emph{exterior} $(\R^d \setminus \cT)_\epsilon$ (distance $> \epsilon$ from $\partial \cT$), and the \emph{boundary strip} $\partial_\epsilon \cT$ (within $\epsilon$ of $\partial \cT$). When the boundary mass $\beta = \sup_\ba p_\theta(Y_{t+\tau}[\ba] \in \partial_\epsilon \cT) \ll 1$, most outcomes are unambiguously in or out of $\cT$.
+Decompose the outcome space into three regions relative to $\cT$: the \emph{interior} $\cT^\circ_\epsilon$ (distance $> \epsilon$ from $\partial \cT$), the \emph{exterior} $(\R^d \setminus \cT)_\epsilon$ (distance $> \epsilon$ from $\partial \cT$), and the \emph{boundary strip} $\partial_\epsilon \cT$ (within $\epsilon$ of $\partial \cT$). When the boundary mass $\beta = \sup_{\ba} p_\theta(Y_{t+\tau}[\ba] \in \partial_\epsilon \cT) \ll 1$, most outcomes are unambiguously in or out of $\cT$.
 
 For pairs where $\ba_1$ is feasible and $\ba_2$ is not, and both have low boundary mass:
 \begin{itemize}
