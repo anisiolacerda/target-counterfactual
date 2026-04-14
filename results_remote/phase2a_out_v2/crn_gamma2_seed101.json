@@ -1,0 +1,44 @@
+{
+  "baseline": "CRN",
+  "dataset": "cancer_sim_cont",
+  "gamma": 2,
+  "seed": 101,
+  "tau": 6,
+  "max_patients": 100,
+  "sanity": {
+    "decoded_by_regime": {
+      "(0.0, 0.0)": -4.7180264751113485,
+      "(1.0, 0.0)": -4.526108683690153,
+      "(0.0, 1.0)": -3.3615471272997057,
+      "(1.0, 1.0)": -5.533833837214517
+    },
+    "oracle_by_regime": {
+      "(0.0, 0.0)": 0.00028443939945864595,
+      "(1.0, 0.0)": 7.094765432914413e-05,
+      "(0.0, 1.0)": 7.465842540999904e-06,
+      "(1.0, 1.0)": 4.284294702784807e-07
+    },
+    "decoded_range": 2.172286709914811,
+    "oracle_range": 0.00028401096998836747,
+    "reachable": true
+  },
+  "rho": {
+    "rho_unsigned": 1.6101437196483284,
+    "rho_signed": 1.6101437196483284,
+    "per_patient_median_signed": 17.416054721189884,
+    "per_patient_mean_signed": 313.975356473218,
+    "per_patient_wrong_sign_frac": 0.0,
+    "decoded_mean_diff": -0.8554627191636563,
+    "oracle_mean_diff": -0.5312958767124826,
+    "n_patients": 100
+  },
+  "delta_y": {
+    "delta_y_mean": 0.00010620262896501054,
+    "delta_y_std": 2.467891860014768e-05,
+    "delta_y_median": 0.00010584341919611317,
+    "Y_var": 0.7138569951057434,
+    "n_patients": 100,
+    "n_pairs_per_patient": 50
+  },
+  "elapsed_sec": 556.2762806415558
+}

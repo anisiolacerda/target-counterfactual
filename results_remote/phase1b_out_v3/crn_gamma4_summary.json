@@ -1,0 +1,18 @@
+{
+  "baseline": "CRN",
+  "gamma": 4,
+  "seeds": [
+    10,
+    101,
+    1010,
+    10101,
+    101010
+  ],
+  "rho_signed_mean": 1.6110438155535582,
+  "rho_signed_std": 2.4823559793513574,
+  "rho_unsigned_mean": 1.6763327953891909,
+  "rho_unsigned_std": 2.438741836061674,
+  "delta_y_mean": 0.000604494702064583,
+  "delta_y_std": 0.00065927828640284,
+  "wrong_sign_count": 2
+}

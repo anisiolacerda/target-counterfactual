@@ -1,0 +1,18 @@
+{
+  "baseline": "CT",
+  "gamma": 4,
+  "seeds": [
+    10,
+    101,
+    1010,
+    10101,
+    101010
+  ],
+  "rho_signed_mean": 1.3868419676047206,
+  "rho_signed_std": 1.4157632940409053,
+  "median_signed_across_seeds": 4.732217354174424,
+  "mean_wrong_sign_frac_across_seeds": 0.39183673469387753,
+  "delta_y_mean": 0.0004674753415370948,
+  "delta_y_std": 0.00033815917683208526,
+  "wrong_sign_seed_count": 2
+}

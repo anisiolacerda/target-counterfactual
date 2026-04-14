@@ -1,0 +1,26 @@
+{
+  "baseline": "ACTIN",
+  "dataset": "cancer_sim_cont",
+  "gamma": 3,
+  "seed": 101,
+  "tau": 6,
+  "max_patients": 100,
+  "rho": {
+    "rho_unsigned": 0.07902048660656738,
+    "rho_signed": 0.07902048660656738,
+    "decoded_mean_diff": -0.08988635357356724,
+    "oracle_mean_diff": -1.1375069609619033,
+    "per_patient_median_signed": 0.08808966973537743,
+    "per_patient_wrong_sign_frac": 0.30851063829787234,
+    "n_patients": 100
+  },
+  "delta_y": {
+    "delta_y_mean": 1.6609439341443376e-05,
+    "delta_y_std": 0.00012816160307721163,
+    "delta_y_median": 1.892521689295293e-06,
+    "Y_var": 0.6745738983154297,
+    "n_patients": 100,
+    "n_pairs_per_patient": 50
+  },
+  "elapsed_sec": 334.97206926345825
+}

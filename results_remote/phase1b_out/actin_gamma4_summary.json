@@ -1,0 +1,18 @@
+{
+  "baseline": "ACTIN",
+  "gamma": 4,
+  "seeds": [
+    10,
+    101,
+    1010,
+    10101,
+    101010
+  ],
+  "rho_signed_mean": 1.1466069930212286,
+  "rho_signed_std": 0.7638344235212552,
+  "median_signed_across_seeds": 1.4948536517709101,
+  "mean_wrong_sign_frac_across_seeds": 0.0,
+  "delta_y_mean": 0.00017945579914279875,
+  "delta_y_std": 0.00021542431816708177,
+  "wrong_sign_seed_count": 0
+}

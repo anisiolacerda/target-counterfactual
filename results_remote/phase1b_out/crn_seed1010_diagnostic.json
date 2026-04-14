@@ -1,0 +1,721 @@
+{
+  "summary": {
+    "baseline": "CRN",
+    "seed": 1010,
+    "n_patients": 100,
+    "mean_decoded_diff": -12.267422770399373,
+    "mean_oracle_diff": -1.9206204409172238,
+    "rho_signed_aggregate": 6.387218686759818,
+    "per_patient_median_signed": 12.425130189287035,
+    "per_patient_mean_signed": 67.20830576519651,
+    "per_patient_wrong_sign_frac": 0.0,
+    "decoded_diff_min": -31.67301952511709,
+    "decoded_diff_max": -8.545195051115746,
+    "decoded_diff_p1": -25.92710558394735,
+    "decoded_diff_p99": -8.54647215915432,
+    "trimmed_mean_decoded_5pct": -11.732085655662672,
+    "rho_signed_trimmed_5pct": 7.013207659885399
+  },
+  "per_patient": [
+    {
+      "patient": 0,
+      "decoded_diff": -10.57166941067727,
+      "oracle_diff": -0.8972623790245317,
+      "signed_ratio": 11.782138266145042,
+      "right_sign": true
+    },
+    {
+      "patient": 1,
+      "decoded_diff": -10.699463294682449,
+      "oracle_diff": -0.6866029909948185,
+      "signed_ratio": 15.583187715480246,
+      "right_sign": true
+    },
+    {
+      "patient": 2,
+      "decoded_diff": -9.958169343001952,
+      "oracle_diff": -0.5475875723424967,
+      "signed_ratio": 18.185528390285434,
+      "right_sign": true
+    },
+    {
+      "patient": 3,
+      "decoded_diff": -11.22306913142631,
+      "oracle_diff": -1.0217416457036017,
+      "signed_ratio": 10.984253385989538,
+      "right_sign": true
+    },
+    {
+      "patient": 4,
+      "decoded_diff": -9.227814781020934,
+      "oracle_diff": -0.10145306239879139,
+      "signed_ratio": 90.95649320814258,
+      "right_sign": true
+    },
+    {
+      "patient": 5,
+      "decoded_diff": -25.869066049188056,
+      "oracle_diff": -8.046460879298355,
+      "signed_ratio": 3.214962010906318,
+      "right_sign": true
+    },
+    {
+      "patient": 6,
+      "decoded_diff": -9.918833158637948,
+      "oracle_diff": -0.46469017770835147,
+      "signed_ratio": 21.345045870246906,
+      "right_sign": true
+    },
+    {
+      "patient": 7,
+      "decoded_diff": -11.80999714660183,
+      "oracle_diff": -2.4493820397624235,
+      "signed_ratio": 4.821623150199686,
+      "right_sign": true
+    },
+    {
+      "patient": 8,
+      "decoded_diff": -10.222261497094616,
+      "oracle_diff": -0.8187819154747286,
+      "signed_ratio": 12.484718218486499,
+      "right_sign": true
+    },
+    {
+      "patient": 9,
+      "decoded_diff": -12.193560064395324,
+      "oracle_diff": -1.3563579999409145,
+      "signed_ratio": 8.98992748590453,
+      "right_sign": true
+    },
+    {
+      "patient": 10,
+      "decoded_diff": -15.352223682967562,
+      "oracle_diff": -4.9153327732952,
+      "signed_ratio": 3.123333534277793,
+      "right_sign": true
+    },
+    {
+      "patient": 11,
+      "decoded_diff": -15.394606642949325,
+      "oracle_diff": -4.355703720295823,
+      "signed_ratio": 3.534355785315853,
+      "right_sign": true
+    },
+    {
+      "patient": 12,
+      "decoded_diff": -10.41488810768107,
+      "oracle_diff": -0.938533672496922,
+      "signed_ratio": 11.096978630476604,
+      "right_sign": true
+    },
+    {
+      "patient": 13,
+      "decoded_diff": -10.738645403135191,
+      "oracle_diff": -0.9928749946764328,
+      "signed_ratio": 10.815707375765665,
+      "right_sign": true
+    },
+    {
+      "patient": 14,
+      "decoded_diff": -11.817004579467874,
+      "oracle_diff": -2.409243715997203,
+      "signed_ratio": 4.904860600446448,
+      "right_sign": true
+    },
+    {
+      "patient": 15,
+      "decoded_diff": -12.029833261007212,
+      "oracle_diff": -2.010909052302482,
+      "signed_ratio": 5.982286094556641,
+      "right_sign": true
+    },
+    {
+      "patient": 16,
+      "decoded_diff": -10.549189433114769,
+      "oracle_diff": -0.7623992014271729,
+      "signed_ratio": 13.836831693117226,
+      "right_sign": true
+    },
+    {
+      "patient": 17,
+      "decoded_diff": -9.237223985444855,
+      "oracle_diff": -0.14760350896613283,
+      "signed_ratio": 62.58133055335634,
+      "right_sign": true
+    },
+    {
+      "patient": 18,
+      "decoded_diff": -11.727096753603071,
+      "oracle_diff": -1.3781750100806536,
+      "signed_ratio": 8.509149177590135,
+      "right_sign": true
+    },
+    {
+      "patient": 19,
+      "decoded_diff": -23.538491157243293,
+      "oracle_diff": -8.349682926112518,
+      "signed_ratio": 2.8190880259212965,
+      "right_sign": true
+    },
+    {
+      "patient": 20,
+      "decoded_diff": -11.679148934238139,
+      "oracle_diff": -1.6607889541334178,
+      "signed_ratio": 7.032289626668547,
+      "right_sign": true
+    },
+    {
+      "patient": 21,
+      "decoded_diff": -10.089011513173045,
+      "oracle_diff": -0.7998481764124661,
+      "signed_ratio": 12.613658205017071,
+      "right_sign": true
+    },
+    {
+      "patient": 22,
+      "decoded_diff": -15.284375902279663,
+      "oracle_diff": -3.6534831321385433,
+      "signed_ratio": 4.18350799756753,
+      "right_sign": true
+    },
+    {
+      "patient": 23,
+      "decoded_diff": -9.19601321082719,
+      "oracle_diff": -0.11040533838169846,
+      "signed_ratio": 83.29319347796667,
+      "right_sign": true
+    },
+    {
+      "patient": 24,
+      "decoded_diff": -14.007840172640343,
+      "oracle_diff": -5.081029233041868,
+      "signed_ratio": 2.756890293318436,
+      "right_sign": true
+    },
+    {
+      "patient": 25,
+      "decoded_diff": -16.132320595515246,
+      "oracle_diff": -4.403842597695904,
+      "signed_ratio": 3.663237329135173,
+      "right_sign": true
+    },
+    {
+      "patient": 26,
+      "decoded_diff": -9.368183978371617,
+      "oracle_diff": -0.2135317517101503,
+      "signed_ratio": 43.872557141235205,
+      "right_sign": true
+    },
+    {
+      "patient": 27,
+      "decoded_diff": -10.922028969594177,
+      "oracle_diff": -1.0106520419409875,
+      "signed_ratio": 10.806913276124286,
+      "right_sign": true
+    },
+    {
+      "patient": 28,
+      "decoded_diff": -20.800518597070855,
+      "oracle_diff": -5.220530763425815,
+      "signed_ratio": 3.9843685517181293,
+      "right_sign": true
+    },
+    {
+      "patient": 29,
+      "decoded_diff": -8.971208903557736,
+      "oracle_diff": -0.06307905579558208,
+      "signed_ratio": 142.22167390441598,
+      "right_sign": true
+    },
+    {
+      "patient": 30,
+      "decoded_diff": -9.382461679481732,
+      "oracle_diff": -0.10544478278734566,
+      "signed_ratio": 88.97985686407723,
+      "right_sign": true
+    },
+    {
+      "patient": 31,
+      "decoded_diff": -9.303947918309438,
+      "oracle_diff": -0.06990643075516306,
+      "signed_ratio": 133.09144549083246,
+      "right_sign": true
+    },
+    {
+      "patient": 32,
+      "decoded_diff": -10.530484315378146,
+      "oracle_diff": -0.6776697045997719,
+      "signed_ratio": 15.539257906766531,
+      "right_sign": true
+    },
+    {
+      "patient": 33,
+      "decoded_diff": -19.55849606037235,
+      "oracle_diff": -5.9132550254970715,
+      "signed_ratio": 3.3075685009422116,
+      "right_sign": true
+    },
+    {
+      "patient": 34,
+      "decoded_diff": -8.939031206874738,
+      "oracle_diff": -0.1565767581925136,
+      "signed_ratio": 57.090409266770344,
+      "right_sign": true
+    },
+    {
+      "patient": 35,
+      "decoded_diff": -15.6158218878153,
+      "oracle_diff": -2.8429590765626958,
+      "signed_ratio": 5.492805723639099,
+      "right_sign": true
+    },
+    {
+      "patient": 36,
+      "decoded_diff": -9.125671515144287,
+      "oracle_diff": -0.03537486906372279,
+      "signed_ratio": 257.97046764203395,
+      "right_sign": true
+    },
+    {
+      "patient": 37,
+      "decoded_diff": -12.815247303041527,
+      "oracle_diff": -3.1110938955669156,
+      "signed_ratio": 4.1192094270450434,
+      "right_sign": true
+    },
+    {
+      "patient": 38,
+      "decoded_diff": -18.473556936299957,
+      "oracle_diff": -4.510216984709315,
+      "signed_ratio": 4.095935295115427,
+      "right_sign": true
+    },
+    {
+      "patient": 39,
+      "decoded_diff": -8.849239693217456,
+      "oracle_diff": -0.1027065725962999,
+      "signed_ratio": 86.16040307371972,
+      "right_sign": true
+    },
+    {
+      "patient": 40,
+      "decoded_diff": -20.775090029520317,
+      "oracle_diff": -6.944427507008615,
+      "signed_ratio": 2.9916202607850977,
+      "right_sign": true
+    },
+    {
+      "patient": 41,
+      "decoded_diff": -10.061187216257224,
+      "oracle_diff": -0.6454360669037543,
+      "signed_ratio": 15.588201112655703,
+      "right_sign": true
+    },
+    {
+      "patient": 42,
+      "decoded_diff": -31.67301952511709,
+      "oracle_diff": -9.586899619848197,
+      "signed_ratio": 3.303781282902242,
+      "right_sign": true
+    },
+    {
+      "patient": 43,
+      "decoded_diff": -10.417839718765407,
+      "oracle_diff": -0.9948873853601246,
+      "signed_ratio": 10.47137582812391,
+      "right_sign": true
+    },
+    {
+      "patient": 44,
+      "decoded_diff": -10.255963336860571,
+      "oracle_diff": -0.20015500599136965,
+      "signed_ratio": 51.24010406865762,
+      "right_sign": true
+    },
+    {
+      "patient": 45,
+      "decoded_diff": -22.659299264984874,
+      "oracle_diff": -7.072247315670856,
+      "signed_ratio": 3.2039743879962814,
+      "right_sign": true
+    },
+    {
+      "patient": 46,
+      "decoded_diff": -9.9531407282119,
+      "oracle_diff": -0.15576382320955584,
+      "signed_ratio": 63.89892417330761,
+      "right_sign": true
+    },
+    {
+      "patient": 47,
+      "decoded_diff": -10.773930297361936,
+      "oracle_diff": -1.3901181432908232,
+      "signed_ratio": 7.750370246845954,
+      "right_sign": true
+    },
+    {
+      "patient": 48,
+      "decoded_diff": -17.281273729071817,
+      "oracle_diff": -4.174333200612563,
+      "signed_ratio": 4.139888432129921,
+      "right_sign": true
+    },
+    {
+      "patient": 49,
+      "decoded_diff": -9.449345730450178,
+      "oracle_diff": -0.4457197588646569,
+      "signed_ratio": 21.20019483659345,
+      "right_sign": true
+    },
+    {
+      "patient": 50,
+      "decoded_diff": -10.13597294459628,
+      "oracle_diff": -1.0730060680811082,
+      "signed_ratio": 9.446333293084512,
+      "right_sign": true
+    },
+    {
+      "patient": 51,
+      "decoded_diff": -8.546485059235517,
+      "oracle_diff": -0.050353217066964585,
+      "signed_ratio": 169.73066582557323,
+      "right_sign": true
+    },
+    {
+      "patient": 52,
+      "decoded_diff": -11.790450653545875,
+      "oracle_diff": -1.064364519083021,
+      "signed_ratio": 11.077455554140107,
+      "right_sign": true
+    },
+    {
+      "patient": 53,
+      "decoded_diff": -11.216558668901488,
+      "oracle_diff": -1.594362086283314,
+      "signed_ratio": 7.035138859234221,
+      "right_sign": true
+    },
+    {
+      "patient": 54,
+      "decoded_diff": -12.251392910851303,
+      "oracle_diff": -2.8055085237616066,
+      "signed_ratio": 4.366906322717109,
+      "right_sign": true
+    },
+    {
+      "patient": 55,
+      "decoded_diff": -9.61554379061105,
+      "oracle_diff": -0.1528410950029425,
+      "signed_ratio": 62.91203154770601,
+      "right_sign": true
+    },
+    {
+      "patient": 56,
+      "decoded_diff": -10.434890786278208,
+      "oracle_diff": -0.8094662473205217,
+      "signed_ratio": 12.89107584265504,
+      "right_sign": true
+    },
+    {
+      "patient": 57,
+      "decoded_diff": -15.29008728483334,
+      "oracle_diff": -6.507591284947949,
+      "signed_ratio": 2.349577073194393,
+      "right_sign": true
+    },
+    {
+      "patient": 58,
+      "decoded_diff": -13.412338286167632,
+      "oracle_diff": -2.303881150025976,
+      "signed_ratio": 5.82162768509843,
+      "right_sign": true
+    },
+    {
+      "patient": 59,
+      "decoded_diff": -23.263532119762335,
+      "oracle_diff": -8.045725137859437,
+      "signed_ratio": 2.8914152200272145,
+      "right_sign": true
+    },
+    {
+      "patient": 60,
+      "decoded_diff": -10.463509631520724,
+      "oracle_diff": -0.6087942943950881,
+      "signed_ratio": 17.18726625373108,
+      "right_sign": true
+    },
+    {
+      "patient": 61,
+      "decoded_diff": -9.734316681066755,
+      "oracle_diff": -0.18204352989532296,
+      "signed_ratio": 53.472467198719414,
+      "right_sign": true
+    },
+    {
+      "patient": 62,
+      "decoded_diff": -13.0014012148069,
+      "oracle_diff": -3.1603947648631023,
+      "signed_ratio": 4.113853547460257,
+      "right_sign": true
+    },
+    {
+      "patient": 63,
+      "decoded_diff": -11.070686544641774,
+      "oracle_diff": -0.9304430376322648,
+      "signed_ratio": 11.898295862166682,
+      "right_sign": true
+    },
+    {
+      "patient": 64,
+      "decoded_diff": -9.198850020252157,
+      "oracle_diff": -0.005169577969852464,
+      "signed_ratio": 1779.419920522968,
+      "right_sign": true
+    },
+    {
+      "patient": 65,
+      "decoded_diff": -9.216266640417162,
+      "oracle_diff": -0.10795075939905142,
+      "signed_ratio": 85.37472725271209,
+      "right_sign": true
+    },
+    {
+      "patient": 66,
+      "decoded_diff": -16.723378449331804,
+      "oracle_diff": -4.184096944341808,
+      "signed_ratio": 3.9968907680179306,
+      "right_sign": true
+    },
+    {
+      "patient": 67,
+      "decoded_diff": -9.801383508361303,
+      "oracle_diff": -0.15591428649421432,
+      "signed_ratio": 62.86392176591857,
+      "right_sign": true
+    },
+    {
+      "patient": 68,
+      "decoded_diff": -20.168920652015057,
+      "oracle_diff": -7.144000979423372,
+      "signed_ratio": 2.82319679268059,
+      "right_sign": true
+    },
+    {
+      "patient": 69,
+      "decoded_diff": -10.597462020331864,
+      "oracle_diff": -0.5036849321019109,
+      "signed_ratio": 21.03986310670035,
+      "right_sign": true
+    },
+    {
+      "patient": 70,
+      "decoded_diff": -10.22907557979751,
+      "oracle_diff": -0.52887846968735,
+      "signed_ratio": 19.34107014385459,
+      "right_sign": true
+    },
+    {
+      "patient": 71,
+      "decoded_diff": -13.573118010115849,
+      "oracle_diff": -4.8987093455475454,
+      "signed_ratio": 2.7707538971367027,
+      "right_sign": true
+    },
+    {
+      "patient": 72,
+      "decoded_diff": -10.229179807619833,
+      "oracle_diff": -0.4525292179312643,
+      "signed_ratio": 22.60446265631751,
+      "right_sign": true
+    },
+    {
+      "patient": 73,
+      "decoded_diff": -14.977719333608762,
+      "oracle_diff": -4.224253909528905,
+      "signed_ratio": 3.545648451628965,
+      "right_sign": true
+    },
+    {
+      "patient": 74,
+      "decoded_diff": -12.491159197542643,
+      "oracle_diff": -1.8991251357623127,
+      "signed_ratio": 6.5773228747923795,
+      "right_sign": true
+    },
+    {
+      "patient": 75,
+      "decoded_diff": -9.870013752990696,
+      "oracle_diff": -0.5548726727451592,
+      "signed_ratio": 17.78788943445369,
+      "right_sign": true
+    },
+    {
+      "patient": 76,
+      "decoded_diff": -10.119867480225134,
+      "oracle_diff": -0.0972344079246422,
+      "signed_ratio": 104.07702063726401,
+      "right_sign": true
+    },
+    {
+      "patient": 77,
+      "decoded_diff": -9.917552213807081,
+      "oracle_diff": -0.10879139630743886,
+      "signed_ratio": 91.16118140243913,
+      "right_sign": true
+    },
+    {
+      "patient": 78,
+      "decoded_diff": -12.602698072909867,
+      "oracle_diff": -2.8111760631093463,
+      "signed_ratio": 4.483069644158271,
+      "right_sign": true
+    },
+    {
+      "patient": 79,
+      "decoded_diff": -9.223556545787181,
+      "oracle_diff": -0.010624070355003361,
+      "signed_ratio": 868.1754014781525,
+      "right_sign": true
+    },
+    {
+      "patient": 80,
+      "decoded_diff": -9.759039822631427,
+      "oracle_diff": -0.2643451516080641,
+      "signed_ratio": 36.917793889032005,
+      "right_sign": true
+    },
+    {
+      "patient": 81,
+      "decoded_diff": -10.450201702322657,
+      "oracle_diff": -0.7591067589247924,
+      "signed_ratio": 13.766445337839494,
+      "right_sign": true
+    },
+    {
+      "patient": 82,
+      "decoded_diff": -10.064552717534555,
+      "oracle_diff": -0.2344637497312069,
+      "signed_ratio": 42.92583706041008,
+      "right_sign": true
+    },
+    {
+      "patient": 83,
+      "decoded_diff": -11.555462230651752,
+      "oracle_diff": -2.2694131304345855,
+      "signed_ratio": 5.09182840078083,
+      "right_sign": true
+    },
+    {
+      "patient": 84,
+      "decoded_diff": -9.28340748457104,
+      "oracle_diff": -0.13067708383468282,
+      "signed_ratio": 71.04082224788019,
+      "right_sign": true
+    },
+    {
+      "patient": 85,
+      "decoded_diff": -10.484985094563733,
+      "oracle_diff": -0.4316347778212014,
+      "signed_ratio": 24.29133525220016,
+      "right_sign": true
+    },
+    {
+      "patient": 86,
+      "decoded_diff": -12.34826436368581,
+      "oracle_diff": -2.003622005044095,
+      "signed_ratio": 6.162971025771927,
+      "right_sign": true
+    },
+    {
+      "patient": 87,
+      "decoded_diff": -9.17134898064035,
+      "oracle_diff": -0.039959744312429435,
+      "signed_ratio": 229.51470632377422,
+      "right_sign": true
+    },
+    {
+      "patient": 88,
+      "decoded_diff": -9.513806862186646,
+      "oracle_diff": -0.2329135863581425,
+      "signed_ratio": 40.84693817542109,
+      "right_sign": true
+    },
+    {
+      "patient": 89,
+      "decoded_diff": -15.43629777187857,
+      "oracle_diff": -7.374124117690108,
+      "signed_ratio": 2.093305933764766,
+      "right_sign": true
+    },
+    {
+      "patient": 90,
+      "decoded_diff": -9.050734731990268,
+      "oracle_diff": -0.017342454138296628,
+      "signed_ratio": 521.8831579322965,
+      "right_sign": true
+    },
+    {
+      "patient": 91,
+      "decoded_diff": -10.011695616683392,
+      "oracle_diff": -0.03361144263045055,
+      "signed_ratio": 297.8656919537639,
+      "right_sign": true
+    },
+    {
+      "patient": 92,
+      "decoded_diff": -11.06464888368778,
+      "oracle_diff": -1.648441880901598,
+      "signed_ratio": 6.712186223778837,
+      "right_sign": true
+    },
+    {
+      "patient": 93,
+      "decoded_diff": -10.245853238095231,
+      "oracle_diff": -0.828580995919929,
+      "signed_ratio": 12.365542160087573,
+      "right_sign": true
+    },
+    {
+      "patient": 94,
+      "decoded_diff": -8.545195051115746,
+      "oracle_diff": -0.08985197717480484,
+      "signed_ratio": 95.10302744358398,
+      "right_sign": true
+    },
+    {
+      "patient": 95,
+      "decoded_diff": -9.365134181657552,
+      "oracle_diff": -0.1417306673327688,
+      "signed_ratio": 66.07697796038168,
+      "right_sign": true
+    },
+    {
+      "patient": 96,
+      "decoded_diff": -10.606374254414566,
+      "oracle_diff": -0.8055125638571674,
+      "signed_ratio": 13.167236279501752,
+      "right_sign": true
+    },
+    {
+      "patient": 97,
+      "decoded_diff": -16.672217694052655,
+      "oracle_diff": -3.595341457212122,
+      "signed_ratio": 4.637172266519722,
+      "right_sign": true
+    },
+    {
+      "patient": 98,
+      "decoded_diff": -9.432418527885645,
+      "oracle_diff": -0.045121323764330465,
+      "signed_ratio": 209.04569593639022,
+      "right_sign": true
+    },
+    {
+      "patient": 99,
+      "decoded_diff": -9.67546421460979,
+      "oracle_diff": -0.13729988811647786,
+      "signed_ratio": 70.46957100505169,
+      "right_sign": true
+    }
+  ]
+}

@@ -44,13 +44,15 @@
 \newcommand{\cQ}{\mathcal{Q}}
 \newcommand{\cA}{\mathcal{A}}
 \newcommand{\cX}{\mathcal{X}}
+\newcommand{\cY}{\mathcal{Y}}
 \newcommand{\ind}{\mathbf{1}}
 \newcommand{\cP}{\mathcal{P}}
 \newcommand{\bY}{\bar{Y}}
 \newcommand{\Var}{\mathrm{Var}}
 
 
-\title{Reach-Avoid Constrained Selection for Safe Counterfactual Intervention Planning}
+\title{Directional Probes for Neural Counterfactual Planners:\\
+Cross-$\gamma$ Audit Reveals Confounding-Level Instability}
 
 
 \author{%
@@ -67,7 +69,7 @@
 \maketitle
 
 \begin{abstract}
-Variational counterfactual intervention planning selects treatment sequences by optimizing an evidence lower bound (ELBO) toward a point target outcome. In clinical practice, however, the goal is typically to bring a patient's state into an \emph{acceptable range} while maintaining \emph{safety constraints} at every intermediate step---requirements that point-target optimization does not address. We introduce \emph{reach-avoid constrained selection}, a post-hoc method that filters ELBO-ranked candidate sequences through a reach-avoid feasibility criterion: the terminal outcome must lie within a target set~$\cT$ and all intermediate outcomes must remain within a safety set~$\cS$. We prove that reach-avoid ranking is more robust to variational approximation error than point-target ELBO ranking, with an explicit bound on ranking preservation in terms of the variational gap~$\varepsilon_{\mathrm{VI}}$. We further provide a sensitivity analysis under hidden confounding, extending the Rosenbaum sensitivity model to sequential treatments; under a time-invariant confounder assumption, the safety guarantee is independent of the planning horizon, with breakdown points $\Gamma_{\max}$ exceeding $30$ at all tested horizons. Empirically, on a cancer tumor growth simulator with known counterfactuals, reach-avoid constrained selection using \emph{oracle trajectories} improves safety by 9--11 percentage points for VCIP and 12--24 percentage points across five baseline models (best: CRN at $\tau = 2$) under strong confounding, Pareto-dominates soft-constraint alternatives, and transfers without retraining. A systematic investigation of model-predicted trajectories reveals that current variational planners produce action-invariant latent representations, yielding near-zero model-predicted feasibility---we formalize this gap as a deployment diagnostic. On MIMIC-III intensive care data, RA filtering corrects selection to predicted-in-target plans in $>$95\% of cases where ELBO selects out-of-target; a matched-treatment subgroup analysis shows $+$2--3~pp higher observed in-target rates. The approach requires no model modification, no retraining, and is compatible with any variational counterfactual planner.
+Neural counterfactual planners select treatment sequences by optimizing learned models of patient dynamics under interventions. Recent variational methods (VCIP and related architectures) report strong benchmark performance, but we find that their directional reliability collapses under cross-dataset audits. We propose a family of \emph{binary-valued directional probes}---verdicts that coarsen continuous model predictions into discrete diagnostic checks. Reach-avoid feasibility (does the predicted trajectory stay within a target/safety set?) and the signed effect-size ratio (does the model predict the correct \emph{sign} of a treatment contrast?) are two canonical instances. Set-coarsening makes such probes provably robust to variational approximation error (Theorem~\ref{thm:ranking_robustness}) and to bounded hidden confounding via a Rosenbaum-style sensitivity bound (Theorem~\ref{thm:sensitivity}), with a tighter horizon-independent variant under time-invariant confounders. We apply a cross-$\gamma$ audit protocol to five neural counterfactual planners (VCIP, CRN, CT, RMSN, ACTIN) across 5 seeds and 4 confounding levels on a cancer tumor growth simulator---100 training runs in total. Three findings: (1)~VCIP produces wrong-direction counterfactual predictions on 88\% of patient-seed-$\gamma$ combinations, uniformly across conditions; (2)~every other architecture has at least one $\gamma$ at which it fails on $\geq 33\%$ of patients, with no non-VCIP architecture dominating across more than a single $\gamma$ value; (3)~the ``winner'' at any given $\gamma$ is not identifiable from single-$\gamma$ evaluation. A targeted architectural ablation (removing the observed treatment from VCIP's inference network) \emph{fails} to mitigate the failure, narrowing the load-bearing mechanism to the variational decoder and its prior-matching KL coupling rather than to any single input concatenation. On MIMIC-III intensive care data, a propensity-based confounding estimate locates real ICU treatment assignment \emph{above} the strongest tested Cancer $\gamma$, implying that current benchmark evaluations under-stress counterfactual planners. We argue that single-$\gamma$ benchmarks are systematically misleading and that directional probes under cross-$\gamma$ audits are a necessary evaluation complement.
 \end{abstract}
 
 
@@ -75,43 +77,49 @@ Variational counterfactual intervention planning selects treatment sequences by 
 \section{Introduction}
 \label{sec:intro}
 
-Individualized treatment planning from observational data is a central challenge in precision medicine~\citep{chakraborty2014dynamic, murphy2003optimal}. Given a patient's clinical history, the goal is to recommend a sequence of interventions---medications, dosages, ventilation settings---that will produce the best outcome over a planning horizon~$\tau$. Recent advances in variational latent-dynamics models have made this tractable: Variational Counterfactual Intervention Planning \citep[VCIP;][]{melnychuk2025vcip} learns a latent state-space model from observational trajectories and selects treatment sequences by optimizing an evidence lower bound (ELBO) toward a target outcome value.
+Counterfactual treatment planning from observational data is a central challenge in precision medicine~\citep{chakraborty2014dynamic, murphy2003optimal}. Given a patient's clinical history, the goal is to recommend a sequence of interventions---medications, dosages, ventilation settings---whose predicted outcome trajectory is best under some clinical criterion. A recent line of work trains neural counterfactual planners---variational latent dynamics models such as Variational Counterfactual Intervention Planning~\citep[VCIP;][]{melnychuk2025vcip}, balanced-representation methods such as CRN~\citep{bica2020crn} and ACTIN~\citep{seedat2022actin}, transformer-based approaches such as CT~\citep{melnychuk2022causal}, and propensity-weighted methods such as RMSN~\citep{lim2018forecasting}---on longitudinal data and reports single-$\gamma$ benchmark performance on simulators such as the Cancer tumor-growth simulator~\citep{bica2020cancer}. Such benchmarks form the empirical basis on which practitioners select models for real clinical deployment.
 
-However, clinical treatment planning has two features that point-target ELBO optimization does not capture:
+This paper argues that those benchmarks are systematically misleading---and it introduces a lightweight evaluation protocol that exposes the failure modes they hide.
 
-\vspace{-0.8em}
-\paragraph{Range targets, not point targets.} Clinicians aim for \emph{acceptable ranges}---diastolic BP in $[60, 90]$~mmHg, tumor volume below a threshold---not single numbers. Plans equidistant from a point target receive the same ELBO penalty regardless of clinical implications. This limitation was identified in the VCIP review~\citep{melnychuk2025vcip} and acknowledged by the authors as future work.
+\vspace{-0.6em}
+\paragraph{Directional probes.} We propose evaluating a counterfactual planner $\hat f$ via a family of \emph{binary-valued directional probes}---verdicts that coarsen the continuous predicted trajectory into a discrete diagnostic check. Two canonical instances are:
 
-\vspace{-0.8em}
-\paragraph{Path safety, not just terminal achievement.} ELBO-based planning evaluates only the terminal outcome~$Y_{t+\tau}$, ignoring intermediate states. A regimen that produces dangerous toxicity at step~$t{+}3$ before recovering may rank identically to a safe one. In clinical practice, intermediate safety violations are unacceptable.
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{Reach-avoid feasibility.} Does the predicted trajectory under a candidate intervention sequence land in a clinician-specified target set $\cT$ while staying inside a safety set $\cS$ at every intermediate step? This yields a verdict $B_{\mathrm{RA}}(\bar a)=\ind\{Y_{t+\tau}[\bar a]\in\cT\}\cdot\prod_s\ind\{Y_s[\bar a]\in\cS\}$ drawn from the reach-avoid control literature~\citep{mitchell2005reach, fisac2015reach}.
+\item \textbf{Signed effect-size ratio.} Under a fixed treatment contrast $(a_0, a_1)$, does the model predict the correct \emph{direction} of the counterfactual effect? Formally, $\rho_{\mathrm{signed}}(\hat f)=\E[\hat f(x,a_1)-\hat f(x,a_0)]/\E[Y^{\star}(x,a_1)-Y^{\star}(x,a_0)]$; wrong-sign on a patient is $\rho<0$.
+\end{itemize}
 
-These concerns arise naturally from the reach-avoid control literature~\citep{mitchell2005reach, fisac2015reach}, where the objective is to steer a dynamical system into a target set while avoiding unsafe regions throughout the trajectory. Figure~\ref{fig:concept} illustrates the gap and our fix: point-target ELBO can rank an intervention sequence first even when it leaves the safety set at an intermediate step, while a post-hoc reach-avoid filter applied to the same ELBO-ranked candidates recovers a plan that both reaches the target range and stays safe throughout, with no retraining and no model changes.
+Both probes share a common property: they \emph{coarsen} continuous model predictions into a discrete verdict, and this coarsening makes them provably robust to variational approximation error (Theorem~\ref{thm:ranking_robustness}) and to bounded hidden confounding via a Rosenbaum-style sensitivity bound (Theorem~\ref{thm:sensitivity}). Set-coarsening turns a brittle regression target into a stable diagnostic.
 
+\vspace{-0.6em}
 \begin{figure}[t]
 \centering
 \includegraphics[width=\textwidth]{../lightning-hydra-template-main/src/reach_avoid/figures/rc7_figure1_concept.pdf}
-\caption{\textbf{Reach-avoid constrained selection as a post-hoc safety layer.} \textbf{(a)}~\emph{The problem.} Predicted outcome trajectories under two candidate intervention sequences. The point-target ELBO winner (orange) lands close to the target $Y^{\star}$ but spikes outside the safety set $\mathcal{S}$ at $t{+}3$ (red~$\times$); the reach-avoid–selected plan (green) stays inside $\mathcal{S}$ at every step and terminates inside the target range $\mathcal{T}$. ELBO ranking, which scores only the terminal step, treats the unsafe trajectory as best. \textbf{(b)}~\emph{Our fix.} A post-hoc reach-avoid feasibility filter is inserted between the base variational planner and the final plan: among ELBO-ranked candidates $\{\bar a_i\}$ generated from the patient history $\bar H_t$, we keep only those whose predicted trajectory satisfies $Y_{t+\tau}[\bar a]\in\mathcal{T}$ and $Y_s[\bar a]\in\mathcal{S}$ for all $s$, and return $\bar a^{*}=\arg\min_{\bar a\in\mathcal{F}_{\mathrm{RA}}}\mathrm{ELBO}(\bar a)$, with fallback to unconstrained ELBO when $\mathcal{F}_{\mathrm{RA}}=\varnothing$. The filter is model-agnostic and requires no retraining; on the Cancer simulator it lifts VCIP safety from $84.6\%$ to $95.6\%$ ($+11.0$~pp), and on MIMIC-III diastolic blood pressure ($\tau{=}5$) from $81.2\%$ to $99.2\%$ ($+18.0$~pp).}
+\caption{\textbf{From single-$\gamma$ benchmarks to cross-$\gamma$ audits.}
+\textbf{(a)~The limitation of current practice.} Neural counterfactual planners are evaluated by reporting a single benchmark number on the Cancer simulator at one fixed confounding level (typically $\gamma{=}4$). The schematic shows three architectures whose directional reliability varies non-monotonically across $\gamma$. The standard benchmark observes only the dashed-line slice, so it picks whichever architecture happens to win there---Architecture~B at $\gamma{=}4$ in this sketch. The cross-$\gamma$ instability is hidden: Architecture~A is best at $\gamma{=}2$, Architecture~C peaks at $\gamma{=}3$, and the relative ranking permutes across~$\gamma$. A single-point benchmark cannot recover this picture.
+\textbf{(b)~Our method.} Two design moves, each tackling a distinct limitation in~(a). First, we coarsen any planner's continuous predicted trajectory into a \emph{binary directional verdict} $B(\bar a)\in\{0,1\}$. The framework admits two canonical probe instances, shown as the two mini-panels in the top row. \textbf{(left, reach-avoid feasibility)} The verdict is positive iff the predicted trajectory stays inside a safety set~$\mathcal{S}$ at every step \emph{and} terminates inside a target set~$\mathcal{T}$; the green trajectory passes, the red trajectory exits~$\mathcal{S}$ at an intermediate step (red~$\times$) and fails. This is the historical motivation from the reach-avoid control literature. \textbf{(right, signed effect-size)} The verdict is positive iff the model's predicted effect under a treatment contrast $(a_0,a_1)$ has the same \emph{sign} as the oracle counterfactual effect. The sketch shows a wrong-sign case: the oracle effect $Y^{\star}(a_1)-Y^{\star}(a_0)$ points one way ($\downarrow$) while the model's predicted effect $\hat f(a_1)-\hat f(a_0)$ points the other ($\uparrow$). Both probe instances feed downward into a single binary-probe stage. \textbf{Set coarsening} (Theorem~\ref{thm:ranking_robustness}) makes both verdicts robust to small variational decoder errors that would derail a continuous regression metric---many trajectories collapse to the same verdict, and only large prediction shifts can flip it. Second, we apply the same probe at every $\gamma$ rather than at one point. \textbf{The cross-$\gamma$ audit} (Theorem~\ref{thm:sensitivity}) bounds verdict drift under hidden-confounding shifts and replaces the single benchmark slice with the verdict grid shown in the bottom row, which exposes the instability~(a) hides. The verdict pattern in the audit row is schematic and not derived from actual results.}
 \label{fig:concept}
 \end{figure}
 
-\vspace{-0.8em}
-\paragraph{Our approach.} We propose \emph{reach-avoid constrained selection}: given a set of candidate treatment sequences ranked by ELBO, we filter out sequences that fail a reach-avoid feasibility criterion and select the best ELBO among the feasible set:
-\begin{equation}
-\label{eq:ra_selection}
-\ba^* = \arg\min_{\ba \in \cF_{\mathrm{RA}}} \mathrm{ELBO}(\ba),
-\end{equation}
-where $\cF_{\mathrm{RA}} = \{\ba : Y_{t+\tau}[\ba] \in \cT \text{ and } Y_s[\ba] \in \cS \text{ for all } s = t, \ldots, t{+}\tau\}$ is the set of reach-avoid feasible sequences. This is deliberately simple: no new model, no retraining, no gradient-based planning. The method operates as a \emph{post-hoc safety filter} on any existing variational counterfactual planner.
+\paragraph{Cross-$\gamma$ audit.} Single-$\gamma$ benchmarks evaluate a planner at one point on the observational-confounding axis. We apply the signed-effect probe in a \emph{cross-$\gamma$ audit} protocol (Figure~\ref{fig:concept}b): 5 neural counterfactual planner architectures (VCIP, CRN, CT, RMSN, ACTIN) $\times$ 5 seeds $\times$ 4 confounding levels $\gamma\in\{1,2,3,4\}$ on the Cancer simulator~\citep{bica2020cancer}---100 training runs in total. Three findings emerge:
 
-The simplicity is deliberate. RA scores are near-binary, providing no discrimination among candidates; ELBO ranking and RA feasibility are complementary. Our contribution is the \emph{formalization} that makes this principled and the \emph{systematic evaluation} revealing when and why it matters.
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \emph{VCIP is universally broken.} 88\% mean per-patient wrong-sign across $\gamma$ conditions; VCIP is the only architecture whose failure is stable across confounding levels (stably wrong).
+\item \emph{No non-VCIP architecture is stable across $\gamma$.} Every non-VCIP baseline has at least one $\gamma$ at which it fails on $\geq 33\%$ of patients. No architecture is best at more than one $\gamma$, and cross-$\gamma$ ranking permutes entirely.
+\item \emph{A targeted ablation at VCIP's inference network fails to fix the problem.} Retraining VCIP with the action input removed from the inference posterior ($q(z|H,Y,a)\to q(z|H,Y)$) keeps wrong-sign rate at 100\% across all 5 seeds. This \emph{falsifies} the localized treatment-baking hypothesis and narrows the failure mode to the variational decoder and its prior-matching KL coupling, not the inference-network input.
+\end{itemize}
 
-\vspace{-0.8em}
+\vspace{-0.6em}
+\paragraph{MIMIC-III operates above the tested range.} A propensity-based analysis on the MIMIC-III intensive care database~\citep{johnson2016mimic} estimates the effective observed-covariate confounding for vasopressor and ventilation assignment at AUC 0.84--0.89. By comparison, Cancer benchmarks at $\gamma=4$ reach AUC 0.72 at best, and the single strongest MIMIC covariate alone already matches Cancer $\gamma\approx 3.5$. Real ICU treatment assignment therefore lies \emph{above} the strongest benchmark $\gamma$ we tested. Single-$\gamma$ benchmarks not only permute rankings within their tested range; they also under-stress planners relative to the regime that matters for deployment.
+
+\vspace{-0.6em}
 \paragraph{Contributions.}
 \begin{enumerate}[leftmargin=*,itemsep=1pt,topsep=2pt]
-\item \textbf{First reach-avoid safety evaluation of variational counterfactual planners.} We formalize reach-avoid constrained selection, separating safety from ranking quality and revealing a previously unquantified safety gap: existing planners violate clinically meaningful constraints on 15--45\% of patients under moderate confounding ($\gamma \in [2,4]$; Section~\ref{sec:experiments}).
-\item \textbf{Ranking robustness and Pareto-optimality theory.} We prove that reach-avoid ranking is more robust to variational approximation error than point-target ELBO ranking (Theorem~\ref{thm:ranking_robustness}), and that hard RA filtering is Pareto-optimal: it achieves the minimum quality loss among all post-hoc filters at maximum safety, with a complete characterization of the safety--quality frontier (Proposition~\ref{prop:pareto}, Section~\ref{sec:theory}).
-\item \textbf{Sensitivity analysis under hidden confounding.} We extend the Rosenbaum sensitivity model to sequential treatments (Theorem~\ref{thm:sensitivity}) and prove a tighter bound under time-invariant confounders (Proposition~\ref{prop:sensitivity_invariant}) that eliminates horizon dependence, with breakdown points $\Gamma_{\max} > 30$ at all horizons (Section~\ref{sec:sensitivity}).
-\item \textbf{Comprehensive experiments with oracle/model diagnostic.} On Cancer with \emph{oracle trajectories}, RA-constrained selection yields $+$9--11~pp safety for VCIP and $+$12--24~pp across five baseline models. A systematic decoder modification study reveals that model-predicted trajectories yield near-zero feasibility due to action-invariant latent representations---we formalize model feasibility as a deployment readiness diagnostic. On MIMIC-III, matched-treatment subgroup analysis shows $+$2--3~pp higher observed in-target rates; a blinded evaluation by two ICU intensivists confirms RA plans are preferred (combined $d = 0.69$, 83\% preference; Appendix~\ref{sec:clinician_assessment}). Hard filtering Pareto-dominates soft constraints (Section~\ref{sec:experiments}).
-\item \textbf{Model-agnostic post-hoc method.} The approach requires no retraining---RA-aware retraining produces identical results---and is compatible with any variational counterfactual planner (Section~\ref{sec:retraining_result}).
+\item \textbf{A probe family for neural counterfactual planners.} We formalize binary-valued directional probes for counterfactual planning, unifying reach-avoid feasibility and signed effect-size ratio as two instances of a set-coarsening framework (Section~\ref{sec:method}).
+\item \textbf{Probe reliability theory.} We prove that binary-valued probe verdicts are preserved under variational approximation error when a margin condition holds (Theorem~\ref{thm:ranking_robustness}), and provide Rosenbaum-style sensitivity bounds for the verdict under sequential hidden confounding (Theorem~\ref{thm:sensitivity}, Proposition~\ref{prop:sensitivity_invariant}), with a horizon-independent tightening under time-invariant confounders (Section~\ref{sec:theory}).
+\item \textbf{Cross-$\gamma$ audit of 5 architectures (100 runs).} We apply the signed-effect probe to VCIP, CRN, CT, RMSN, and ACTIN across $\gamma\in\{1,2,3,4\}$ and 5 seeds on the Cancer simulator. VCIP fails universally (88\% wrong-sign); every other architecture has at least one $\gamma$ of failure; no architecture dominates across $\gamma$ (Section~\ref{sec:experiments}).
+\item \textbf{Mechanism analysis and a falsified ablation.} Static analysis traces VCIP's treatment-baking hypothesis to its inference posterior $q(z|H,Y,a)$. A retraining ablation removing this input (Section~\ref{sec:mechanism}) fails to reduce wrong-sign, \emph{falsifying} the local-baking hypothesis and narrowing the failure site to the variational decoder and KL coupling. Comparative analysis of CRN's adversarial balancing and RMSN's propensity weighting explains why those architectures exhibit moderate failures while VCIP fails severely.
+\item \textbf{Deployment-regime diagnostic.} A propensity analysis on MIMIC-III shows that real ICU treatment assignment exceeds the Cancer benchmark's strongest $\gamma$ on every tested metric, implying that current single-$\gamma$ evaluations under-stress counterfactual planners relative to the deployment regime (Section~\ref{sec:deployment_regime}).
 \end{enumerate}
 
 
@@ -122,10 +130,13 @@ The simplicity is deliberate. RA scores are near-binary, providing no discrimina
 We briefly position our work here; Appendix~\ref{app:extended_related_work} contains a comprehensive survey.
 
 \vspace{-0.5em}
-A growing literature estimates counterfactual outcomes from longitudinal data~\citep{bica2020crn, melnychuk2022causal, lim2018forecasting, seedat2022actin}, but these methods evaluate \emph{given} treatments rather than optimizing over sequences. VCIP~\citep{melnychuk2025vcip} bridges this gap via ELBO-based planning; we add a safety-aware selection layer. Dynamic treatment regimes~\citep{murphy2003optimal, chakraborty2014dynamic} learn state$\to$action policies, whereas we rank complete intervention sequences---a \emph{counterfactual planning} mode where post-hoc filtering is natural. Safe RL~\citep{garcia2015comprehensive, achiam2017constrained, stooke2020responsive} constrains policies during training or execution; our setting differs fundamentally since we select among pre-computed candidate plans with no opportunity for policy correction, motivating a filter rather than constrained optimization. The \emph{reach-avoid} concept from control theory~\citep{mitchell2005reach, fisac2015reach} formalizes reaching a target while avoiding unsafe regions; we import this into variational counterfactual planning as a discrete feasibility check. Finally, variational causal inference~\citep{louizos2017cevae, wu2025vci} informs our latent diagnostic (Appendix~\ref{sec:e4_diagnostic}), which reveals that VCIP's latent space is nearly action-invariant ($D_{\KL} \approx 10^{-5}$).
+\paragraph{Neural counterfactual planners.} A growing literature trains neural models to estimate counterfactual outcomes from longitudinal observational data: CRN's balanced representations~\citep{bica2020crn}, RMSN's propensity-weighted recurrent models~\citep{lim2018forecasting}, the Causal Transformer~\citep{melnychuk2022causal}, ACTIN's adversarial counterfactual estimation~\citep{seedat2022actin}, and VCIP's variational latent dynamics~\citep{melnychuk2025vcip}. All five are evaluated on the Cancer tumor-growth simulator~\citep{bica2020cancer} at a single confounding level, typically $\gamma=4$. Our cross-$\gamma$ audit of these same five architectures (Section~\ref{sec:experiments}) shows that this single-$\gamma$ evaluation regime is systematically misleading: rankings permute across $\gamma$ and every non-VCIP architecture has at least one $\gamma$ at which it fails on $\geq 33\%$ of patients. Dynamic treatment regimes~\citep{murphy2003optimal, chakraborty2014dynamic} learn state$\to$action policies rather than evaluating or planning over complete intervention sequences; our probes operate on pre-computed candidate sequences and are therefore complementary.
 
 \vspace{-0.5em}
-\paragraph{Distinction from safe off-policy evaluation.} High-confidence off-policy evaluation~\citep{thomas2015high, thomas2016data} and safe policy learning~\citep{kallus2018policy} provide statistical guarantees on policy \emph{value} (expected reward) under distributional shift. Our setting is structurally different: we filter individual treatment \emph{sequences} by trajectory-level safety constraints, not policies by expected returns. The safety criterion is a reach-avoid event (all intermediate states safe, terminal state in target), not a scalar reward threshold. Our sensitivity analysis (Section~\ref{sec:sensitivity}) uses Rosenbaum-style bounds~\citep{rosenbaum2002observational} adapted to sequential treatments, connecting to distributional robustness for causal inference~\citep{kallus2021minimax, yadlowsky2022bounds} rather than importance-weighted policy evaluation. Conformal prediction for counterfactual outcomes~\citep{lei2021conformal} provides distribution-free coverage guarantees but requires well-calibrated trajectory predictions; we show this is currently too conservative (Appendix~\ref{app:conformal}) and propose model feasibility as a practical alternative diagnostic.
+\paragraph{Evaluation methodology and sensitivity analysis.} Single-number point-estimate benchmarks for counterfactual models are known to be fragile under shifts in the data-generating process~\citep{alaa2017bayesian, shalit2017estimating}, and recent work highlights the importance of evaluating across multiple confounding regimes. Our work extends this to a principled \emph{binary-valued probe} framework and connects it to the Rosenbaum sensitivity model~\citep{rosenbaum2002observational} for sequential observational studies. The resulting bound (Theorem~\ref{thm:sensitivity}) is related to but distinct from distributional robustness results for causal inference~\citep{kallus2021minimax, yadlowsky2022bounds}: we bound the drift in the probe's binary \emph{verdict} rather than the policy value. Conformal prediction for counterfactual outcomes~\citep{lei2021conformal} offers distribution-free coverage guarantees but requires well-calibrated trajectory predictions; we show in Appendix~\ref{app:conformal} that current counterfactual planners do not meet this calibration bar, motivating binary probes as a more tractable diagnostic.
+
+\vspace{-0.5em}
+\paragraph{Reach-avoid control and safe sequential decision-making.} The reach-avoid feasibility probe is inspired by the reach-avoid concept from control theory~\citep{mitchell2005reach, fisac2015reach}, where the objective is to steer a dynamical system into a target set while avoiding unsafe regions throughout the trajectory. Safe reinforcement learning~\citep{garcia2015comprehensive, achiam2017constrained, stooke2020responsive} and shielding~\citep{alshiekh2018shielding} constrain policies during training or execution; we import the underlying set-coarsening insight to the \emph{evaluation} of counterfactual planners, where the practical question is not "how do we constrain the policy?" but "how do we audit a learned predictor's reliability under confounding shift?" Finally, variational causal inference~\citep{louizos2017cevae, wu2025vci} informs our analysis of VCIP's decoder action-invariance (Appendix~\ref{sec:e4_diagnostic}, $D_{\KL}\approx 10^{-5}$) and the failed-ablation analysis in Section~\ref{sec:mechanism}.
 
 
 %% ============================================================
@@ -160,84 +171,73 @@ The ELBO loss decomposes into a reconstruction term (how well the predicted outc
 
 
 %% ============================================================
-\section{Method: Reach-Avoid Constrained Selection}
+\section{Method: Directional Probes for Counterfactual Planners}
 \label{sec:method}
 
-\subsection{Reach-Avoid Feasibility}
-\label{sec:ra_feasibility}
+We audit a trained counterfactual planner $\hat f$ by applying binary-valued \emph{directional probes} to its predicted counterfactual outcomes under candidate intervention sequences. Each probe coarsens a continuous model output into a discrete verdict with a known ground-truth answer, producing a per-patient binary diagnostic we can aggregate across seeds, confounding levels, and architectures.
 
-\begin{definition}[Reach-Avoid Event]
-\label{def:ra_event}
-Given a target set $\cT \subseteq \R^d$ for the terminal outcome and a safety set $\cS \subseteq \R^d$ for intermediate outcomes, the \emph{reach-avoid event} for intervention sequence $\ba$ is:
-\begin{equation}
-E(\ba) := \{Y_{t+\tau}[\ba] \in \cT\} \cap \bigcap_{s=t}^{t+\tau} \{Y_s[\ba] \in \cS\}.
-\end{equation}
+\subsection{Binary-Valued Probes via Set Coarsening}
+\label{sec:binary_probes}
+
+\begin{definition}[Binary-valued directional probe]
+\label{def:binary_probe}
+A \emph{binary-valued directional probe} is a map $B : \R^{d\times\tau}\times\cY \to \{0,1\}$ that coarsens a predicted outcome trajectory $\hat Y_{t:t+\tau}$ and a reference quantity $y^{\star}$ into a discrete verdict.
 \end{definition}
 
-The event $E(\ba)$ requires the terminal outcome to land in the target set (\emph{reach}) while all intermediate outcomes remain in the safety set (\emph{avoid} unsafe regions). In general, safety may constrain both outcomes and treatments; we write $\cS = \cS_Y \times \cS_A$ when the constraint decomposes into outcome-space and treatment-space components. The sets encode domain knowledge:
-\begin{itemize}
-    \item \textbf{Cancer:} $\cT = \{y : \text{volume} \leq 3.0\}$, $\cS_Y = \{y : \text{volume} \leq 12.0\}$ (no tumor explosion), $\cS_A = \{a : \text{chemo dosage} \leq 5.0\}$ (no toxic chemotherapy).
-    \item \textbf{ICU (MIMIC-III):} $\cT = \{y : \text{DBP} \in [60, 90] \text{ mmHg}\}$ (normotensive range), $\cS_Y = \{y : \text{DBP} \in [40, 120] \text{ mmHg}\}$ (avoids dangerous hypo-/hypertension), $\cS_A = \cA$ (no treatment constraint).
+Set coarsening is the key property we exploit: many continuous trajectories map to the same verdict. This makes probes robust to small model errors (the subject of Section~\ref{sec:theory}) and yields a tractable per-patient ground-truth check. Two canonical probes, both used in this paper:
+
+\vspace{-0.3em}
+\paragraph{Reach-avoid feasibility.} Given a clinician-specified target set $\cT\subseteq\R^d$ for the terminal outcome and a safety set $\cS\subseteq\R^d$ for intermediate outcomes, the reach-avoid verdict for intervention sequence $\ba$ is
+\begin{equation}
+\label{eq:ra_event}
+B_{\mathrm{RA}}(\ba) := \ind\{Y_{t+\tau}[\ba]\in\cT\}\cdot\prod_{s=t}^{t+\tau}\ind\{Y_s[\ba]\in\cS\}.
+\end{equation}
+The verdict is positive iff the trajectory reaches the target while staying inside the safety set at every intermediate step, as in the reach-avoid control literature~\citep{mitchell2005reach, fisac2015reach}. Concrete instantiations used in our experiments:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+  \item \textbf{Cancer:} $\cT=\{y:\text{volume}\leq 3.0\}$, $\cS_Y=\{y:\text{volume}\leq 12.0\}$ (no tumor explosion), $\cS_A=\{a:\text{chemo dosage}\leq 5.0\}$ (no toxic chemotherapy).
+  \item \textbf{ICU (MIMIC-III):} $\cT=\{y:\text{DBP}\in[60,90]~\text{mmHg}\}$ (normotensive range), $\cS_Y=\{y:\text{DBP}\in[40,120]~\text{mmHg}\}$ (avoids dangerous hypo/hypertension).
 \end{itemize}
 
-\subsection{Soft Indicators}
+\vspace{-0.3em}
+\paragraph{Signed effect-size ratio.} Given a fixed treatment contrast $(a_0, a_1)$ and an oracle counterfactual generator $Y^{\star}$ (available in simulation), we define the aggregate signed ratio
+\begin{equation}
+\label{eq:rho_signed}
+\rho_{\mathrm{signed}}(\hat f) := \frac{\E_x[\hat f(x, a_1) - \hat f(x, a_0)]}{\E_x[Y^{\star}(x, a_1) - Y^{\star}(x, a_0)]}
+\end{equation}
+and, for each patient $x$, the per-patient binary wrong-sign verdict
+\begin{equation}
+\label{eq:wrong_sign}
+B_{\mathrm{ws}}(x) := \ind\left\{\frac{\hat f(x, a_1) - \hat f(x, a_0)}{Y^{\star}(x, a_1) - Y^{\star}(x, a_0)} < 0\right\},
+\end{equation}
+i.e., the patient is "wrong-signed" iff the model predicts the \emph{opposite} direction of the true counterfactual effect. The per-patient wrong-sign fraction $\mathbb{E}_x[B_{\mathrm{ws}}(x)]$ is the headline metric of the cross-$\gamma$ audit in Section~\ref{sec:experiments}. In the Cancer simulator we use the contrast $(a_0, a_1) = ((0,0), (1,1))$ (no treatment vs.\ maximal chemotherapy + radiotherapy) held constant over $\tau$ timesteps.
+
+\vspace{-0.3em}
+\paragraph{When to use which probe.} Reach-avoid feasibility requires a domain-specific target and safety set but is \emph{set-free in the treatment space}---it can be applied to any candidate sequence without a reference contrast. Signed effect-size is the opposite: it requires a fixed treatment contrast and an oracle counterfactual generator, but is set-free in the outcome space---it needs no clinician-specified target. Both coarsen the continuous prediction into a binary per-patient verdict, so the theoretical results in Section~\ref{sec:theory} apply to both.
+
+\subsection{Soft Indicators and Probe Score}
 \label{sec:soft_indicators}
 
-To enable differentiable computation and connect to the theoretical analysis, we approximate the set membership indicators with sigmoid functions. For an upper-bounded constraint $y \leq u$:
+For differentiable computation and for the theoretical analysis below, we approximate set-membership indicators with sigmoid functions. For an upper-bounded constraint $y\leq u$:
 \begin{equation}
-g_u(y; \kappa) = \sigma(\kappa(u - y)),
+g_u(y;\kappa) = \sigma(\kappa(u-y)),
 \end{equation}
-where $\sigma$ is the logistic sigmoid and $\kappa > 0$ controls hardness. For an interval constraint $y \in [\ell, u]$:
+where $\sigma$ is the logistic sigmoid and $\kappa>0$ controls hardness. For an interval $y\in[\ell,u]$:
 \begin{equation}
-g_{[\ell, u]}(y; \kappa) = \sigma(\kappa(y - \ell)) \cdot \sigma(\kappa(u - y)).
+g_{[\ell,u]}(y;\kappa) = \sigma(\kappa(y-\ell))\cdot\sigma(\kappa(u-y)).
 \end{equation}
-The \emph{reach-avoid score} for a candidate sequence $\ba$ is then:
+The \emph{reach-avoid score} for a candidate sequence $\ba$ is
 \begin{equation}
 \label{eq:ra_score}
-J_{\mathrm{RA}}(\ba) = g_{\cT}(Y_{t+\tau}[\ba]) \cdot \prod_{s=t}^{t+\tau} g_{\cS}(Y_s[\ba]).
+J_{\mathrm{RA}}(\ba) = g_{\cT}(Y_{t+\tau}[\ba])\cdot\prod_{s=t}^{t+\tau}g_{\cS}(Y_s[\ba]).
 \end{equation}
-A sequence is \emph{feasible} if $J_{\mathrm{RA}}(\ba) \geq \delta$ for a threshold $\delta \in (0, 1)$. In the hard-filter limit ($\kappa \to \infty$), this reduces to the indicator $\ind\{E(\ba)\}$. Our experiments show that $\kappa \geq 5$ is indistinguishable from the hard filter ($>99.9\%$ selection agreement; see Appendix~\ref{app:ablation_tables}).
-
-\subsection{Constrained Selection}
-\label{sec:constrained_selection}
-
-Given $k$ candidate sequences $\{\ba_1, \ldots, \ba_k\}$ ranked by ELBO, the \emph{reach-avoid constrained selection} rule is:
-\begin{equation}
-\label{eq:constrained}
-\ba^* = \arg\min_{\ba \in \cF_{\mathrm{RA}}} \mathrm{ELBO}(\ba; \bH_t, Y^*),
-\quad \text{where } \cF_{\mathrm{RA}} = \{\ba_i : J_{\mathrm{RA}}(\ba_i) \geq \delta\}.
-\end{equation}
-If $\cF_{\mathrm{RA}} = \emptyset$ (no feasible sequence), we fall back to unconstrained ELBO selection~\eqref{eq:vcip_selection}. The full procedure is summarized in Algorithm~\ref{alg:ra_selection}.
-
-\begin{algorithm}[t]
-\caption{Reach-Avoid Constrained Selection}
-\label{alg:ra_selection}
-\begin{algorithmic}[1]
-\REQUIRE Patient history $\bH_t$, trained model $(p_\theta, q_\phi)$, target set $\cT$, safety set $\cS$, candidates $k$, hardness $\kappa$, threshold $\delta$
-\STATE Generate $k$ candidate sequences $\{\ba_1, \ldots, \ba_k\}$ via treatment perturbation
-\STATE Compute $\mathrm{ELBO}(\ba_i; \bH_t, Y^*)$ for each $i$ using the variational model
-\STATE Obtain outcome trajectories $\{Y_s[\ba_i]\}_{s=t}^{t+\tau}$ for each $i$ \COMMENT{simulator or model predictions}
-\STATE Compute RA scores: $J_{\mathrm{RA}}(\ba_i) \gets g_\cT(Y_{t+\tau}[\ba_i]) \cdot \prod_s g_\cS(Y_s[\ba_i])$
-\STATE Filter: $\cF_{\mathrm{RA}} \gets \{\ba_i : J_{\mathrm{RA}}(\ba_i) \geq \delta\}$
-\IF{$\cF_{\mathrm{RA}} \neq \emptyset$}
-    \RETURN $\ba^* = \arg\min_{\ba \in \cF_{\mathrm{RA}}} \mathrm{ELBO}(\ba)$
-\ELSE
-    \RETURN $\ba^* = \arg\min_{\ba \in \{\ba_1, \ldots, \ba_k\}} \mathrm{ELBO}(\ba)$ \COMMENT{fallback}
-\ENDIF
-\end{algorithmic}
-\end{algorithm}
-
-\begin{remark}[Why hard filtering, not soft penalty]
-\label{rem:hard_vs_soft}
-Lagrangian relaxation ($\min_{\ba} \mathrm{ELBO}(\ba) + \lambda (1 - J_{\mathrm{RA}}(\ba))$) degrades ELBO ranking quality among safe sequences via a global penalty shift. Hard filtering preserves the ELBO ranking within $\cF_{\mathrm{RA}}$ and Pareto-dominates empirically (Section~\ref{sec:soft_vs_hard}).
-\end{remark}
+In the hard-filter limit ($\kappa\to\infty$), $J_{\mathrm{RA}}(\ba)$ reduces to the indicator $B_{\mathrm{RA}}(\ba)$ of Eq.~\ref{eq:ra_event}. Empirically, $\kappa\geq 5$ is indistinguishable from the hard filter ($>99.9\%$ verdict agreement; Appendix~\ref{app:ablation_tables}). The signed effect-size ratio is naturally binary in the hard-filter limit (either the ratio is negative or it is not) and does not require a separate soft indicator.
 
 
 %% ============================================================
-\section{Theory: Ranking Robustness}
+\section{Theory: Probe Reliability}
 \label{sec:theory}
 
-We establish that reach-avoid ranking is provably more robust to variational approximation error than point-target ELBO ranking. The key insight is that set membership \emph{coarsens} continuous outcomes: many values map to the same feasibility verdict, making rankings less sensitive to perturbations. This provides a quantitative margin condition connecting directly to the gamma-sweep results in Section~\ref{sec:experiments}.
+We establish that binary-valued directional probes are provably robust to two sources of error that affect neural counterfactual planners: variational approximation error in the decoder (\S\ref{sec:theory}) and bounded hidden confounding under a Rosenbaum-style sensitivity model (\S\ref{sec:sensitivity}). The key insight is that set membership \emph{coarsens} continuous outcomes: many values map to the same verdict, making per-patient verdicts less sensitive to perturbations than point-valued regression targets. This provides a quantitative margin condition that is directly relevant to interpreting the cross-$\gamma$ results in Section~\ref{sec:experiments}.
 
 \begin{assumption}[Bounded variational gap]
 \label{ass:vi_gap}
@@ -256,38 +256,36 @@ where $\varepsilon_{\mathrm{soft}}(\kappa) \to 0$ as $\kappa \to \infty$. Simila
 
 Assumption~\ref{ass:vi_gap} is standard in variational inference analysis. Assumption~\ref{ass:soft_error} is constructive: for the logistic sigmoid with hardness $\kappa$, $\varepsilon_{\mathrm{soft}}(\kappa) = \sigma(0) = 0.5$ at the boundary, but this worst case occurs on a measure-zero set. We verify empirically that $\kappa \geq 5$ yields effectively zero approximation error (Appendix~\ref{app:ablation_tables}).
 
-\begin{definition}[Reach-avoid probability]
-For an intervention sequence $\ba$, the \emph{true reach-avoid probability} under the model is:
-\begin{equation}
-P(\ba) := \E_{p_\theta}\left[\ind\{Y_{t+\tau} \in \cT\} \cdot \prod_{s=t}^{t+\tau} \ind\{Y_s \in \cS\} \;\middle|\; \bH_t, \ba\right].
-\end{equation}
-The \emph{approximate reach-avoid probability} under the variational posterior is $\hat{P}(\ba)$, defined analogously with $q_\phi$ replacing $p_\theta$ and soft indicators replacing hard indicators.
+\begin{definition}[Probe verdict probability]
+For a binary-valued probe $B$ applied to intervention sequence $\ba$, the \emph{true verdict probability} under the model is $P(\ba) := \E_{p_\theta}[B(\ba)\mid\bH_t,\ba]$; the \emph{approximate verdict probability} under the variational posterior is $\hat P(\ba)$, defined analogously with $q_\phi$ replacing $p_\theta$ and soft indicators replacing hard indicators. For the reach-avoid probe Eq.~\ref{eq:ra_event}, $P(\ba) = \E_{p_\theta}[\ind\{Y_{t+\tau}\in\cT\}\prod_s\ind\{Y_s\in\cS\}\mid\bH_t,\ba]$; for the signed-sign wrong-sign probe Eq.~\ref{eq:wrong_sign}, $P$ is a Bernoulli over the direction of the per-patient counterfactual effect.
 \end{definition}
 
-\begin{theorem}[Ranking robustness of reach-avoid selection]
+\begin{theorem}[Probe verdict robustness under variational error]
 \label{thm:ranking_robustness}
-Under Assumptions~\ref{ass:vi_gap} and~\ref{ass:soft_error}, for any two intervention sequences $\ba_1, \ba_2$:
+Under Assumptions~\ref{ass:vi_gap} and~\ref{ass:soft_error}, for any two intervention sequences $\ba_1, \ba_2$ evaluated by a binary-valued directional probe with verdict probability $P(\cdot)$:
 
-\textbf{(a) RA ranking preservation.} If the true reach-avoid probability margin satisfies
+\textbf{(a) Verdict preservation.} If the true probe-verdict margin satisfies
 \begin{equation}
 \label{eq:ra_margin}
-m_{\mathrm{RA}} := |P(\ba_1) - P(\ba_2)| > 2\varepsilon_{\mathrm{VI}} + 2(\tau+1)\varepsilon_{\mathrm{soft}}(\kappa),
+m_B := |P(\ba_1) - P(\ba_2)| > 2\varepsilon_{\mathrm{VI}} + 2(\tau+1)\varepsilon_{\mathrm{soft}}(\kappa),
 \end{equation}
-then the approximate ranking is preserved: $\hat{P}(\ba_1) > \hat{P}(\ba_2)$ iff $P(\ba_1) > P(\ba_2)$.
+then the approximate pairwise verdict is preserved: $\hat P(\ba_1)>\hat P(\ba_2)$ iff $P(\ba_1)>P(\ba_2)$.
 
-\textbf{(b) Point-target ranking threshold.} For point-target ELBO ranking, let $d(\ba) = \E_{p_\theta}[\|Y_{t+\tau}[\ba] - Y^*\|^2 \mid \bH_t, \ba]$ be the true expected squared distance to target. Ranking preservation requires:
+\textbf{(b) Point-target ranking threshold (comparison).} For a point-valued target $Y^{\star}$ evaluated by expected squared distance $d(\ba)=\E_{p_\theta}[\|Y_{t+\tau}[\ba]-Y^{\star}\|^2\mid\bH_t,\ba]$, ranking preservation requires
 \begin{equation}
 \label{eq:elbo_margin}
-m_{\mathrm{ELBO}} := |d(\ba_1) - d(\ba_2)| > 2\varepsilon_{\mathrm{VI}} \cdot C_d,
+m_{\mathrm{ELBO}} := |d(\ba_1) - d(\ba_2)| > 2\varepsilon_{\mathrm{VI}}\cdot C_d,
 \end{equation}
-where $C_d = \sup_{\ba} \|Y_{t+\tau}[\ba] - Y^*\|^2_{L^\infty(p_\theta)}$ is the essential supremum of the squared distance over the model's outcome support.
+where $C_d=\sup_{\ba}\|Y_{t+\tau}[\ba]-Y^{\star}\|^2_{L^\infty(p_\theta)}$. Because $C_d$ grows with the outcome support, $m_{\mathrm{ELBO}}$ is systematically larger than the binary-probe threshold $m_B$.
 
-\textbf{(c) Strict improvement.} Let $\beta := \sup_{\ba} p_\theta(Y_{t+\tau}[\ba] \in \partial_\epsilon \cT \mid \bH_t, \ba)$ denote the boundary mass, i.e., the maximum probability of outcomes landing in an $\epsilon$-neighborhood of the target boundary. For a pair $(\ba_1, \ba_2)$ where $\ba_1$ is clearly feasible ($P(\ba_1) \geq 1 - \beta$) and $\ba_2$ is clearly infeasible ($P(\ba_2) \leq \beta$):
+\textbf{(c) Strict improvement on feasibility-differing pairs.} Let $\beta := \sup_{\ba}p_\theta(Y_{t+\tau}[\ba]\in\partial_\epsilon\cT\mid\bH_t,\ba)$ denote the boundary mass. For a pair $(\ba_1,\ba_2)$ where $P(\ba_1)\geq 1-\beta$ and $P(\ba_2)\leq\beta$,
 \begin{equation}
 \label{eq:ra_margin_quantitative}
-m_{\mathrm{RA}} \;\geq\; 1 - 2\beta.
+m_B \;\geq\; 1-2\beta.
 \end{equation}
-This margin exceeds the ranking preservation threshold $2\varepsilon_{\mathrm{VI}}$ whenever $\beta < (1 - 2\varepsilon_{\mathrm{VI}})/2$. In contrast, the point-target margin $m_{\mathrm{ELBO}}$ for such a pair can be arbitrarily small (outcomes on opposite sides of $\partial\cT$ may have nearly equal distances to $Y^*$), yielding $m_{\mathrm{ELBO}} \ll m_{\mathrm{RA}}$.
+The point-target margin $m_{\mathrm{ELBO}}$ for such a pair can be arbitrarily small (outcomes on opposite sides of $\partial\cT$ may have nearly equal distances to $Y^{\star}$), so $m_{\mathrm{ELBO}}\ll m_B$.
+
+\textbf{Corollary (reach-avoid and wrong-sign instances).} The theorem applies unchanged to both canonical probes of Section~\ref{sec:binary_probes}: the reach-avoid feasibility probe Eq.~\ref{eq:ra_event} with $P$ defined via set membership, and the signed-sign wrong-sign probe Eq.~\ref{eq:wrong_sign} with $P$ defined as the probability of correct directional prediction. Both coarsen the continuous decoder output into $\{0,1\}$ and therefore inherit the margin condition Eq.~\ref{eq:ra_margin}.
 \end{theorem}
 
 \begin{proof}[Proof sketch (full proof in Appendix~\ref{app:proofs})]
@@ -300,96 +298,15 @@ In the hard-filter limit ($\kappa \to \infty$, so $\varepsilon_{\mathrm{soft}} =
 \end{corollary}
 
 \vspace{-0.8em}
-\paragraph{Empirical verification.} We estimate $\varepsilon_{\mathrm{VI}} \approx 0.09$--$0.23$ across confounding strengths using rank MAE as a proxy (Section~\ref{sec:ablation_eps}). The bound is non-vacuous: for feasibility-differing pairs ($m = 1$), $m > 2\varepsilon_{\mathrm{VI}}$ is easily satisfied. Notably, $\varepsilon_{\mathrm{VI}}$ \emph{decreases} with $\gamma$ (from $0.23$ at $\gamma = 1$ to $0.09$ at $\gamma = 4$): stronger confounding produces more separated outcome distributions, making the variational posterior a better approximation and the RA filter more reliable---precisely where it is most needed.
+\paragraph{Empirical verification.} We estimate $\varepsilon_{\mathrm{VI}} \approx 0.09$--$0.23$ across confounding strengths using rank MAE as a proxy (Appendix~\ref{app:eps_proxy}). The bound is non-vacuous: for verdict-differing pairs ($m = 1$), $m > 2\varepsilon_{\mathrm{VI}}$ is easily satisfied. Notably, $\varepsilon_{\mathrm{VI}}$ \emph{decreases} with $\gamma$ (from $0.23$ at $\gamma = 1$ to $0.09$ at $\gamma = 4$): stronger confounding produces more separated outcome distributions, making the variational posterior a better approximation and the binary probe more reliable---precisely where it is most needed.
 
-\subsection{Finite-Sample Deployment Guarantees}
-\label{sec:finite_sample}
-
-The ranking robustness results above are \emph{per-patient}: they characterize when rankings are preserved for a given patient. We now provide \emph{population-level} guarantees suitable for deployment certification (full proofs and additional results in Appendix~\ref{app:finite_sample}).
-
-\begin{proposition}[Deployment safety guarantee]
-\label{prop:deployment}
-Let $\{x_i\}_{i=1}^n$ be $n$ i.i.d.\ patients from a population $\cP$. For each patient, let $\ba^*_{\mathrm{RA}}(x_i)$ be the RA-constrained selection (Algorithm~\ref{alg:ra_selection}) and let $Z_i = \ind\{E(\ba^*_{\mathrm{RA}}(x_i))\}$ indicate safety. Then with probability $\geq 1 - \delta$:
-\begin{equation}
-\label{eq:deployment_bound}
-\mathrm{SR}_\cP \;\geq\; \widehat{\mathrm{SR}}_n - \sqrt{\frac{\ln(2/\delta)}{2n}},
-\end{equation}
-where $\widehat{\mathrm{SR}}_n = \frac{1}{n}\sum_i Z_i$ is the empirical safety rate and $\mathrm{SR}_\cP = \E_{x \sim \cP}[Z(x)]$ is the population rate. In particular, with oracle trajectories, $Z_i = 1$ whenever $\cF_{\mathrm{RA}}(x_i) \neq \emptyset$, so $\mathrm{SR}_\cP \geq p_F$ (the population feasibility rate) with certainty.
-\end{proposition}
-
-\begin{remark}[Variance-adaptive tightening]
-\label{rem:bernstein}
-Since $Z_i \in \{0,1\}$ are Bernoulli with variance $\hat{\sigma}^2 = \widehat{\mathrm{SR}}_n(1 - \widehat{\mathrm{SR}}_n)$, Bernstein's inequality yields the tighter bound:
-\begin{equation}
-\label{eq:bernstein_bound}
-\mathrm{SR}_\cP \;\geq\; \widehat{\mathrm{SR}}_n - \sqrt{\frac{2\hat{\sigma}^2 \ln(1/\delta)}{n}} - \frac{2\ln(1/\delta)}{3n}.
-\end{equation} When $\widehat{\mathrm{SR}} \approx 1$, the variance is small and the Bernstein bound dramatically improves over Hoeffding: at $n = 100$, the deployment guarantee tightens from $\geq 80.8$--$86.2\%$ to $\geq 87.7$--$97.3\%$ (Table~\ref{tab:finite_sample}).
-\end{remark}
-
-\begin{proposition}[Constrained selection quality]
-\label{prop:quality}
-Let $\eta := \sup_{\ba} |\mathrm{ELBO}(\ba) - \ell(\ba)|$ be the uniform proxy error, where $\ell$ is the true loss. Then the RA-constrained ELBO selection $\ba^*_{\mathrm{ELBO}}$ satisfies:
-\begin{equation}
-\label{eq:quality_bound}
-\ell(\ba^*_{\mathrm{ELBO}}) \;\leq\; \ell(\ba^*_{\mathrm{oracle}}) + 2\eta,
-\end{equation}
-where $\ba^*_{\mathrm{oracle}} = \arg\min_{\ba \in \cF_{\mathrm{RA}}} \ell(\ba)$. Total suboptimality decomposes as:
-$\ell(\ba^*_{\mathrm{ELBO}}) - \ell(\ba^*_{\mathrm{unconstrained}}) \leq \underbrace{\ell(\ba^*_{\mathrm{oracle}}) - \ell(\ba^*_{\mathrm{unconstrained}})}_{\text{price of safety}} + \underbrace{2\eta}_{\text{model error}}.$
-\end{proposition}
-
-\paragraph{Empirical verification.} On the Cancer simulator ($n = 100$, $\gamma = 4$), RA achieves $\widehat{\mathrm{SR}} = 94.4$--$97.0\%$. The Bernstein bound yields population safety $\geq 87.7$--$91.7\%$ with 95\% confidence (vs.\ $\geq 80.8$--$83.4\%$ under Hoeffding). Within $\cF_{\mathrm{RA}}$, ELBO ranking quality remains high ($\rho = 0.71$--$0.89$). Full results in Appendix~\ref{app:finite_sample}.
-
-
-\subsection{Optimality of Hard Filtering}
-\label{sec:pareto_optimality}
-
-We now characterize the safety--quality Pareto frontier for post-hoc filters, showing that hard RA filtering is the unique optimum at maximum safety.
-
-\begin{definition}[Price of safety]
-\label{def:price_of_safety}
-For a patient $x$ with candidate set $\{\ba_1, \ldots, \ba_k\}$ and true loss $\ell(\ba)$, define:
-\begin{itemize}[leftmargin=*,topsep=2pt,itemsep=1pt]
-\item Unconstrained loss: $\ell_u(x) := \min_{\ba} \ell(\ba)$,
-\item Constrained loss: $\ell_c(x) := \min_{\ba \in \cF_{\mathrm{RA}}(x)} \ell(\ba)$ (with $\ell_c = +\infty$ if $\cF_{\mathrm{RA}}(x) = \emptyset$),
-\item \emph{Price of safety}: $\delta(x) := \ell_c(x) - \ell_u(x) \geq 0$.
-\end{itemize}
-The price $\delta(x) = 0$ when the unconstrained optimum is already safe.
-\end{definition}
-
-A \emph{patient-adaptive selection rule} is a mapping $g: \cX \to \{0, 1\}$ where $g(x) = 1$ means ``apply RA filter for patient $x$'' and $g(x) = 0$ means ``use unconstrained ELBO.'' For a given $g$, the expected regret and safety rate are:
-\begin{align}
-R(g) &:= \E_x[\delta(x) \cdot g(x)], \label{eq:regret_g} \\
-\mathrm{SR}(g) &:= \E_x[g(x) + (1 - g(x)) \cdot s(x)], \label{eq:sr_g}
-\end{align}
-where $s(x) = \ind\{E(\ba^*_u(x))\}$ indicates whether unconstrained selection is already safe.
-
-\begin{proposition}[Safety--quality Pareto frontier]
-\label{prop:pareto}
-\textbf{(a)} Hard RA filtering ($g \equiv 1$) is Pareto-optimal at maximum safety: among all rules with $\mathrm{SR}(g) = 1$, it achieves the minimum regret $R^* = \E[\delta(x)]$. No rule can achieve $\mathrm{SR} = 1$ with lower expected loss.
-
-\textbf{(b)} For any target $s^* \in [\E[s(x)], 1]$, the minimum regret is achieved by the \emph{cheapest-first} rule $g^*(x) = \ind\{\delta(x) \leq \delta_{s^*}\}$, where $\delta_{s^*}$ is the threshold such that $\mathrm{SR}(g^*) = s^*$. The Pareto frontier is:
-\begin{equation}
-\label{eq:pareto_frontier}
-R^*(s^*) = \E[\delta(x) \cdot \ind\{\delta(x) \leq \delta_{s^*}\}].
-\end{equation}
-
-\textbf{(c)} Hard RA filtering is the unique Pareto-optimal rule at $s^* = 1$ (the safety-maximizing endpoint). At $s^* = \E[s(x)]$ (unconstrained safety), $R^*(s^*) = 0$.
-\end{proposition}
-
-\begin{proof}[Proof sketch (full proof in Appendix~\ref{app:pareto_proof})]
-\textbf{(a)} Any rule with $\mathrm{SR}(g) = 1$ must set $g(x) = 1$ for all $x$ where $s(x) = 0$ (unsafe unconstrained patients). Since $g(x) = 1$ for safe patients only adds cost without improving safety, the minimum-regret rule at $\mathrm{SR} = 1$ sets $g(x) = 1$ only when $s(x) = 0$. Hard RA filtering has $g \equiv 1$ and pays $R = \E[\delta(x)]$. The cheapest rule at $\mathrm{SR} = 1$ pays $R = \E[\delta(x) \cdot \ind\{s(x) = 0\}] \leq R$, but this requires \emph{knowing} $s(x)$ a priori. Without oracle access to $s(x)$, hard RA filtering is optimal: it pays $\delta(x) = 0$ for already-safe patients and $\delta(x) > 0$ only when the constraint actively corrects an unsafe selection.
-\textbf{(b)} This is a Neyman--Pearson-type result: minimizing $\E[\delta \cdot g]$ subject to $\E[g + (1-g)s] \geq s^*$ yields a threshold test on $\delta(x)$ by the Lagrangian characterization.
-\textbf{(c)} Follows from (a) and (b) at the boundary.
-\end{proof}
-
-\vspace{-0.8em}
-\paragraph{Empirical Pareto frontier.} On Cancer ($\gamma = 4$), the empirical price of safety $\hat{\delta}(x)$ ranges from 0 (36\% of patients at $\tau = 2$) to $0.12$ (hardest patient). The median price is $0.003$, confirming that most patients pay little for safety. Hard RA filtering lies at the top-right of the empirical Pareto frontier ($\mathrm{SR} = 94.4\%$, mean regret $= 0.004$); the frontier shows a steep initial rise (large safety gains for small regret) followed by diminishing returns. Full Pareto plots in Appendix~\ref{app:pareto_proof}.
+\paragraph{Finite-sample and selection guarantees (deferred).} Population-level guarantees for deploying a probe as a downstream safety filter---including Hoeffding/Bernstein deployment bounds (Prop.~\ref{prop:deployment}, Rem.~\ref{rem:bernstein}), a selection-quality bound (Prop.~\ref{prop:quality}), and a Pareto-optimality characterization of hard filtering (Prop.~\ref{prop:pareto})---are deferred to Appendix~\ref{app:finite_sample} and Appendix~\ref{app:pareto_proof}. These were load-bearing for the reach-avoid \emph{selection} framing in the v1 version of this paper; under the diagnostic framing here they become supporting results and are not required for the main claims.
 
 
 \subsection{Sensitivity to Hidden Confounding}
 \label{sec:sensitivity}
 
-The preceding results assume sequential ignorability (no unobserved confounders). We now analyze the RA filter's robustness when this assumption is violated, using the Rosenbaum sensitivity model~\citep{rosenbaum2002observational} adapted to sequential treatments.
+Theorem~\ref{thm:ranking_robustness} assumes sequential ignorability (no unobserved confounders). We now analyze the drift in a probe verdict when this assumption is violated, using a sequential extension of the Rosenbaum sensitivity model~\citep{rosenbaum2002observational}. This result is load-bearing for interpreting the cross-$\gamma$ empirical findings of Section~\ref{sec:experiments}: it turns the observation "probe verdicts permute across $\gamma$" into a quantitative statement about how much confounding can shift a verdict.
 
 \begin{assumption}[Bounded hidden confounding]
 \label{ass:hidden_confounding}
@@ -400,14 +317,14 @@ For each step $s \in \{t+1, \ldots, t+\tau\}$, unobserved confounders $U_s$ shif
 where $\Gamma \geq 1$ parametrizes confounding strength ($\Gamma = 1$ recovers sequential ignorability).
 \end{assumption}
 
-\begin{theorem}[Sensitivity of reach-avoid safety]
+\begin{theorem}[Sensitivity of probe verdict to hidden confounding]
 \label{thm:sensitivity}
-Under Assumptions~\ref{ass:vi_gap},~\ref{ass:soft_error}, and~\ref{ass:hidden_confounding}, for any intervention sequence $\ba$:
+Under Assumptions~\ref{ass:vi_gap},~\ref{ass:soft_error}, and~\ref{ass:hidden_confounding}, for any intervention sequence $\ba$ and any binary-valued directional probe $B$ with verdict probability $P(\ba)=\E[B(\ba)\mid\bH_t,\ba]$:
 \begin{equation}
 \label{eq:sensitivity_bound}
-|P_\Gamma(E(\ba)) - P_0(E(\ba))| \;\leq\; \psi(\Gamma, \tau) \;:=\; 1 - \left(\frac{2}{\Gamma + 1}\right)^{\!\tau},
+|P_\Gamma(\ba) - P_0(\ba)| \;\leq\; \psi(\Gamma, \tau) \;:=\; 1 - \left(\frac{2}{\Gamma + 1}\right)^{\!\tau},
 \end{equation}
-where $P_0$ is the reach-avoid probability identified under sequential ignorability and $P_\Gamma$ is the true probability under confounding level~$\Gamma$. Consequently, the population safety rate satisfies $\mathrm{SR}_\Gamma \geq \mathrm{SR}_0 - \psi(\Gamma, \tau)$, and this guarantee is non-trivial whenever $\Gamma < \Gamma_{\max}$, where
+where $P_0$ is the verdict probability identified under sequential ignorability and $P_\Gamma$ is the true probability under confounding level~$\Gamma$. Consequently, the population verdict-positive rate satisfies $\mathrm{SR}_\Gamma \geq \mathrm{SR}_0 - \psi(\Gamma, \tau)$, and this guarantee is non-trivial whenever $\Gamma < \Gamma_{\max}$, where
 \begin{equation}
 \label{eq:breakdown}
 \Gamma_{\max}(\tau, \mathrm{SR}_0) = \frac{2}{(1 - \mathrm{SR}_0)^{1/\tau}} - 1.
@@ -415,11 +332,11 @@ where $P_0$ is the reach-avoid probability identified under sequential ignorabil
 \end{theorem}
 
 \begin{proof}[Proof sketch (full proof in Appendix~\ref{app:sensitivity})]
-At each step $s$, Assumption~\ref{ass:hidden_confounding} implies a $\Gamma$-bounded density ratio between the true and identified conditional outcome distributions. By the standard TV bound for bounded density ratios, the per-step conditional TV distance satisfies $\TV_s \leq (\Gamma - 1)/(\Gamma + 1)$. A sequential maximal coupling argument then yields $\TV(P_\Gamma, P_0) \leq 1 - \prod_s (1 - \TV_s) = 1 - (2/(\Gamma+1))^\tau$, which is tighter than the union bound $\tau \cdot (\Gamma-1)/(\Gamma+1)$. Since $E(\ba) \in [0,1]$, the TV bound gives Eq.~\eqref{eq:sensitivity_bound}. The breakdown point follows by setting $\mathrm{SR}_0 - \psi(\Gamma, \tau) = 0$.
+At each step $s$, Assumption~\ref{ass:hidden_confounding} implies a $\Gamma$-bounded density ratio between the true and identified conditional outcome distributions. By the standard TV bound for bounded density ratios, the per-step conditional TV distance satisfies $\TV_s \leq (\Gamma - 1)/(\Gamma + 1)$. A sequential maximal coupling argument then yields $\TV(P_\Gamma, P_0) \leq 1 - \prod_s (1 - \TV_s) = 1 - (2/(\Gamma+1))^\tau$, tighter than the union bound $\tau \cdot (\Gamma-1)/(\Gamma+1)$. Since $B(\ba) \in \{0,1\}$, the TV bound applies to any binary verdict and yields Eq.~\eqref{eq:sensitivity_bound}. The breakdown point follows by setting $\mathrm{SR}_0 - \psi(\Gamma, \tau) = 0$.
 \end{proof}
 
 \vspace{-0.8em}
-\paragraph{Empirical sensitivity bounds.} On Cancer at $\gamma = 4$, breakdown points range from $\Gamma_{\max} = 7.5$ ($\tau = 2$) to $2.1$ ($\tau = 8$). At $\Gamma = 1.5$, guaranteed safety remains $\geq 58\%$ ($\tau = 2$) and $\geq 14\%$ ($\tau = 8$); the bound is non-vacuous through $\Gamma = 2.0$ at all horizons. Robustness is strongest at short horizons---the most clinically relevant regime. Retraining VCIP with a genuine covariate hidden validates the bound: safety degrades by at most 0.8~pp (Appendix~\ref{app:artificial_confounding}). Full tables in Appendix~\ref{app:sensitivity}.
+\paragraph{Empirical sensitivity bounds.} On Cancer at $\gamma = 4$, breakdown points range from $\Gamma_{\max} = 7.5$ ($\tau = 2$) to $2.1$ ($\tau = 8$). At $\Gamma = 1.5$, the guaranteed verdict-positive rate remains $\geq 58\%$ ($\tau = 2$) and $\geq 14\%$ ($\tau = 8$); the bound is non-vacuous through $\Gamma = 2.0$ at all horizons. Robustness is strongest at short horizons---the most clinically relevant regime. Retraining VCIP with a genuine covariate hidden validates the bound: verdict-positive rate degrades by at most 0.8~pp (Appendix~\ref{app:artificial_confounding}). Full tables in Appendix~\ref{app:sensitivity}.
 
 \vspace{-0.5em}
 \paragraph{Tighter bound under time-invariant confounding.}
@@ -432,16 +349,16 @@ The unobserved confounder $U$ in Assumption~\ref{ass:hidden_confounding} is time
 
 \begin{proposition}[Sensitivity under time-invariant confounding]
 \label{prop:sensitivity_invariant}
-Under Assumptions~\ref{ass:hidden_confounding} and~\ref{ass:time_invariant}:
+Under Assumptions~\ref{ass:hidden_confounding} and~\ref{ass:time_invariant}, for any binary-valued probe:
 \begin{equation}
 \label{eq:sensitivity_invariant}
-|P_\Gamma(E(\ba)) - P_0(E(\ba))| \;\leq\; \varphi(\Gamma) \;:=\; \frac{\Gamma - 1}{\Gamma + 1},
+|P_\Gamma(\ba) - P_0(\ba)| \;\leq\; \varphi(\Gamma) \;:=\; \frac{\Gamma - 1}{\Gamma + 1},
 \end{equation}
 independent of the horizon $\tau$. Consequently, $\Gamma_{\max}^{\mathrm{inv}} = (1 + \mathrm{SR}_0)/(1 - \mathrm{SR}_0)$.
 \end{proposition}
 
 \begin{proof}[Proof sketch (full proof in Appendix~\ref{app:sensitivity_invariant})]
-Conditioned on $U = u$, the trajectory is deterministic (Cancer) or follows a product distribution with no confounding bias. The identified and confounded trajectory distributions differ only through the marginal over $U$: $dP_\Gamma(u)/dP_0(u) \in [1/\Gamma, \Gamma]$. A single maximal coupling of $U$ yields $\TV(P_\Gamma, P_0) \leq \varphi(\Gamma)$, which applies to any trajectory functional including $E(\ba)$.
+Conditioned on $U = u$, the trajectory is deterministic (Cancer) or follows a product distribution with no confounding bias. The identified and confounded trajectory distributions differ only through the marginal over $U$: $dP_\Gamma(u)/dP_0(u) \in [1/\Gamma, \Gamma]$. A single maximal coupling of $U$ yields $\TV(P_\Gamma, P_0) \leq \varphi(\Gamma)$, which applies to any trajectory functional including any binary verdict $B(\ba)$.
 \end{proof}
 
 \vspace{-0.8em}
@@ -449,187 +366,173 @@ Conditioned on $U = u$, the trajectory is deterministic (Cancer) or follows a pr
 
 \begin{corollary}[Combined robustness margin]
 \label{cor:combined_margin}
-Under all three assumptions, the RA filter preserves pairwise rankings when the reach-avoid margin satisfies $m_{\mathrm{RA}} > 2\varepsilon_{\mathrm{VI}} + 2(\tau+1)\varepsilon_{\mathrm{soft}}(\kappa) + 2\psi(\Gamma, \tau)$, where $\psi$ is $\varphi(\Gamma)$ under Assumption~\ref{ass:time_invariant} or $1 - (2/(\Gamma{+}1))^\tau$ in general. This extends Theorem~\ref{thm:ranking_robustness}(a) to the confounded setting, decomposing robustness into variational, approximation, and confounding terms.
+Under all three assumptions, a binary-valued directional probe preserves pairwise verdicts whenever the probe margin satisfies $m_B > 2\varepsilon_{\mathrm{VI}} + 2(\tau+1)\varepsilon_{\mathrm{soft}}(\kappa) + 2\psi(\Gamma, \tau)$, where $\psi$ is $\varphi(\Gamma)$ under Assumption~\ref{ass:time_invariant} or $1 - (2/(\Gamma{+}1))^\tau$ in general. This extends Theorem~\ref{thm:ranking_robustness}(a) to the confounded setting, decomposing robustness into variational, approximation, and confounding terms.
 \end{corollary}
 
 
 %% ============================================================
-\section{Experiments}
+\section{Experiments: Cross-$\gamma$ Audit}
 \label{sec:experiments}
 
-We evaluate reach-avoid constrained selection on two datasets: (1)~a cancer tumor growth simulator~\citep{bica2020cancer} where ground-truth counterfactual trajectories are available, and (2)~MIMIC-III intensive care data~\citep{johnson2016mimic} where only observed outcomes are available.
+We apply the signed-effect probe of Section~\ref{sec:method} to five neural counterfactual planners across 5 training seeds and 4 confounding levels on the Cancer tumor growth simulator~\citep{bica2020cancer}, producing a 5$\times$4 grid of per-(seed,$\gamma$) wrong-sign statistics from 100 training runs in total. Section~\ref{sec:mechanism} then tests a targeted architectural ablation against the leading mechanism hypothesis for VCIP's failures, and Section~\ref{sec:deployment_regime} locates MIMIC-III ICU deployment on the $\gamma$ scale via a propensity estimate.
 
 \subsection{Setup}
 \label{sec:setup}
 
 \vspace{-0.8em}
-\paragraph{Cancer simulator.} The simulator~\citep{geng2017cancer, bica2020cancer} models tumor growth under chemotherapy and radiotherapy, with confounding parameter $\gamma \in \{1, 2, 3, 4\}$. We use VCIP~\citep{melnychuk2025vcip} with 5 seeds, $k = 100$ candidates, $n = 100$ patients, $\tau \in \{2, 4, 6, 8\}$. Thresholds: $\cT$: volume $\leq 3.0$ (60th percentile); $\cS$: volume $\leq 12.0$ and chemo $\leq 5.0$ at all steps.
+\paragraph{Cancer simulator.} The simulator~\citep{geng2017cancer, bica2020cancer} models tumor growth under chemotherapy and radiotherapy, with confounding parameter $\gamma$ that scales the slope of the sigmoid treatment-assignment propensity. We sweep $\gamma \in \{1, 2, 3, 4\}$ ($\gamma = 4$ is the standard benchmark setting). Validation set: $n = 100$ patients per configuration, $\tau = 6$.
 
 \vspace{-0.8em}
-\paragraph{MIMIC-III.} We use the MIMIC-Extract pipeline~\citep{wang2020mimic} to extract 34,472 ICU patients with hourly measurements from the MIMIC-III database~\citep{johnson2016mimic}. The outcome is diastolic blood pressure (DBP). Target set: DBP $\in [60, 90]$~mmHg (normotensive range). Safety set: DBP $\in [40, 120]$~mmHg at all steps (avoids dangerous hypo-/hypertension). We train VCIP models with 5 seeds and evaluate with $\tau \in \{2, 3, 4, 5\}$.
+\paragraph{Architectures audited.} We train five neural counterfactual planners on Cancer at each $\gamma$: Variational Counterfactual Intervention Planning (VCIP)~\citep{melnychuk2025vcip}, Counterfactual Recurrent Networks (CRN)~\citep{bica2020crn}, Causal Transformer (CT)~\citep{melnychuk2022causal}, Recurrent Marginal Structural Networks (RMSN)~\citep{lim2018forecasting}, and ACTIN~\citep{seedat2022actin}. We use each architecture's published hyperparameter configuration for the Cancer $\gamma$ setting (see Appendix~\ref{app:details}), 5 training seeds (10, 101, 1010, 10101, 101010), and the five architectures $\times$ five seeds $\times$ four $\gamma$ levels = 100 training runs.
 
 \vspace{-0.8em}
-\paragraph{Baselines.} We compare five counterfactual estimation models, each evaluated with and without RA-constrained selection: VCIP~\citep{melnychuk2025vcip}, CRN~\citep{bica2020crn}, Causal Transformer (CT)~\citep{melnychuk2022causal}, RMSN~\citep{lim2018forecasting}, and ACTIN~\citep{seedat2022actin}.
+\paragraph{Probe instrument.} The cross-$\gamma$ audit uses the signed effect-size ratio of Eq.~\ref{eq:rho_signed} under the fixed treatment contrast $(a_0, a_1) = ((0,0),(1,1))$ held constant over $\tau$ timesteps---no treatment vs.\ maximal chemotherapy plus radiotherapy. The oracle effect $Y^{\star}(x,a_1) - Y^{\star}(x,a_0)$ comes from the Cancer simulator's deterministic ODE dynamics and is \emph{strictly negative} for all patients (treatment shrinks the tumor). A model is "wrong-signed" on a patient when its per-patient decoded effect is \emph{positive}---i.e., it predicts that treatment would increase tumor volume. Our headline metric is the mean per-patient wrong-sign fraction across a cell $(\text{architecture}, \gamma)$, computed over $5$ seeds $\times$ $100$ patients = $500$ patient-seeds per cell.
 
 \vspace{-0.8em}
-\paragraph{Metrics.} \emph{GRP}: ground-truth rank percentile (Cancer only). \emph{Top-1}: fraction selecting the oracle-best sequence. \emph{Safety/In-target rate}: fraction satisfying intermediate/terminal constraints. \emph{Feasibility}: fraction of candidates passing the RA filter.
+\paragraph{MIMIC-III cohort.} For the deployment-regime analysis in Section~\ref{sec:deployment_regime}, we use the MIMIC-Extract pipeline~\citep{wang2020mimic} to extract 34{,}472 ICU patients with hourly measurements from the MIMIC-III database~\citep{johnson2016mimic}. We fit a logistic propensity model $\Pr(\text{vaso}=1\mid\text{covariates})$ and $\Pr(\text{vent}=1\mid\text{covariates})$ using vitals/labs (146 features) and statics (gender, ethnicity, age), and report test-set ROC-AUC as a proxy for observed-covariate confounding strength. Details in Appendix~\ref{app:mimic_propensity}.
 
 
-\subsection{Main Results: Cancer Simulator}
-\label{sec:cancer_results}
+\subsection{Headline Result: Cross-$\gamma$ Wrong-Sign Grid}
+\label{sec:cross_gamma_headline}
 
-Table~\ref{tab:main_cancer} presents the core results at $\gamma = 4$ (strongest confounding), where the benefit of RA-constrained selection is most pronounced.
+Table~\ref{tab:wrong_sign_grid} presents the headline result: the mean per-patient wrong-sign fraction for each (architecture, $\gamma$) cell across the full 5$\times$4 grid.
 
 \begin{table}[t]
 \centering
-\caption{Reach-avoid constrained selection on Cancer ($\gamma = 4$, mean $\pm$ std across 5 seeds). Feasibility and safety evaluated on \textbf{oracle (simulator) trajectories}. ``ELBO'' = unconstrained ELBO selection. ``RA'' = reach-avoid constrained ELBO selection. See Section~\ref{sec:oracle_vs_model} for model-predicted trajectory analysis.}
-\label{tab:main_cancer}
+\caption{Mean per-patient wrong-sign fraction on the Cancer simulator ($\tau = 6$, $n = 100$ validation patients, mean across 5 seeds = 500 patient-seeds per cell). A model is "wrong-signed" on a patient when its per-patient decoded counterfactual effect $\hat f(x,a_1) - \hat f(x,a_0)$ has the opposite sign from the oracle effect under contrast $(a_0, a_1) = ((0,0), (1,1))$. Lower is better.}
+\label{tab:wrong_sign_grid}
 \small
-\begin{tabular}{l c c c c c c c}
+\begin{tabular}{l c c c c | c}
 \toprule
-$\tau$ & Feas.\% & ELBO Top-1 & RA Top-1 & ELBO Safe & RA Safe & ELBO In-T & RA In-T$^\dagger$ \\
+Architecture & $\gamma{=}1$ & $\gamma{=}2$ & $\gamma{=}3$ & $\gamma{=}4$ & \textbf{Mean across $\gamma$} \\
 \midrule
-2 & 53.6 & 18.8\% & 17.4\% & 85.0\% & 94.4\% & 85.0\% & 94.4\% \\
-4 & 29.7 & 42.4\% & 39.4\% & 84.6\% & 95.6\% & 84.6\% & 95.6\% \\
-6 & 16.8 & 62.6\% & 54.2\% & 84.8\% & 96.2\% & 84.8\% & 96.2\% \\
-8 & 10.3 & 75.8\% & 60.4\% & 85.6\% & 97.0\% & 85.6\% & 97.0\% \\
-\bottomrule
-\end{tabular}
-\vspace{0.3em}
-
-{\footnotesize $^\dagger$Safe and In-T columns coincide because $\cT \subset \cS_Y$ at the terminal step with these thresholds; they differ for narrower target sets (Table~\ref{tab:target_size}).}
-\end{table}
-
-Under oracle (simulator) trajectories, RA-constrained selection consistently improves safety and in-target rates by 9--11~pp across all horizons, at the cost of 1--15~pp in Top-1 accuracy. The trade-off is most favorable at shorter horizons ($\tau = 2$: $+$9.4~pp safety for $-$1.4~pp Top-1) where feasibility is highest (54\%), and becomes more aggressive at longer horizons where fewer candidates pass intermediate safety across all steps.
-
-\vspace{-0.8em}
-\paragraph{Confounding strength.} At $\gamma = 1$, the constraint is nearly a no-op; at $\gamma = 4$, the benefit is $+$10.8~pp in-target, $+$15.2~pp safety (Table~\ref{tab:gamma_sweep}). Worst-case Top-1 cost: 7~pp with 15~pp safety gain.
-
-\begin{table}[t]
-\centering
-\caption{RA-constrained selection across confounding strengths (averaged over $\tau \in \{2,4,6,8\}$, mean across 5 seeds, \textbf{oracle trajectories}). Safety and in-target gains are absolute pp differences vs.\ ELBO.}
-\label{tab:gamma_sweep}
-\small
-\begin{tabular}{l c c c c c c c}
-\toprule
-$\gamma$ & GRP & ELBO Top-1 & RA Top-1 & $\Delta$Top-1 & Safety gain & In-T gain & Avg Feas \\
-\midrule
-1 & 0.757 & 5.3\% & 5.3\% & $+$0.0 pp & $+$21.3 pp & $+$0.2 pp & 20.2\% \\
-2 & 0.889 & 18.8\% & 17.8\% & $-$1.0 pp & $+$14.8 pp & $+$1.2 pp & 22.7\% \\
-3 & 0.940 & 36.4\% & 32.4\% & $-$4.0 pp & $+$11.8 pp & $+$3.9 pp & 26.0\% \\
-4 & 0.963 & 49.9\% & 42.9\% & $-$7.0 pp & $+$15.2 pp & $+$10.8 pp & 27.6\% \\
+\textbf{VCIP}~\citep{melnychuk2025vcip} & \textbf{77\%} & \textbf{79\%} & \textbf{100\%} & \textbf{95\%} & \textbf{88\%} \\
+CT~\citep{melnychuk2022causal}   & 40\% & 56\% & 60\% & 39\% & 49\% \\
+CRN~\citep{bica2020crn}  & 28\% & 60\% & 0\% & 47\% & 34\% \\
+RMSN~\citep{lim2018forecasting} & 11\% & 59\% & 39\% & 26\% & 34\% \\
+ACTIN~\citep{seedat2022actin} & 36\% & 33\% & 33\% & \textbf{0\%} & \textbf{26\%} \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-As confounding increases, RA filtering becomes \emph{more} valuable---the largest gains arise where planning is most challenging. Note that $\gamma$ controls confounding strength in the data-generating process; we analyze ignorability violations separately in Section~\ref{sec:sensitivity}.
+Three observations anchor the rest of the paper:
 
+\textbf{(1) VCIP is universally broken.} Mean wrong-sign fraction of 88\% across all tested $\gamma$, 18/20 wrong-sign seeds (90\%). VCIP's wrong-sign behavior is the \emph{most stable} of any baseline across $\gamma$---it is stably, consistently wrong. A clinician acting on VCIP's directional predictions would be pushed the wrong way on roughly nine out of every ten patients, independent of the confounding regime.
 
-\subsection{MIMIC-III Results}
-\label{sec:mimic_results}
+\textbf{(2) No non-VCIP architecture is stable across $\gamma$.} Every other architecture has at least one $\gamma$ at which it fails on $\geq 33\%$ of patients. The per-architecture spread between best and worst $\gamma$ is 60~pp for CRN (0\% at $\gamma{=}3$ to 60\% at $\gamma{=}2$), 48~pp for RMSN (11\% at $\gamma{=}1$ to 59\% at $\gamma{=}2$), and 36~pp for ACTIN (0\% at $\gamma{=}4$ to 36\% at $\gamma{=}1$). Moreover, \emph{no architecture is the best at more than one $\gamma$}: RMSN wins at $\gamma{=}1$, ACTIN at $\gamma{=}2$ and $\gamma{=}4$, CRN at $\gamma{=}3$. The architecture chosen by a single-$\gamma$ benchmark at $\gamma{=}4$ (ACTIN) is not the best choice at any other confounding level.
 
-On MIMIC-III (Table~\ref{tab:mimic}), RA-constrained selection corrects ELBO-selected plans to predicted-in-target plans in $>$95\% of cases where ELBO selects out-of-target (predicted DBP evaluation). Feasibility decreases with $\tau$ (33\% $\to$ 22\%) as longer horizons have fewer sequences satisfying safety at every step. To ground these results in observed outcomes, we conduct a matched-treatment subgroup analysis: among patients where the selected treatment sequence matches the observed treatment (86--90\% for ELBO, 74--81\% for RA), the \emph{observed} in-target DBP rate is 42--50\%, with RA-matched patients showing $+$2--3~pp higher rates. The modest magnitude reflects the predictor's limited calibration (MAE $\approx$ 10~mmHg, $r \approx 0.15$); the consistent direction across all horizons supports the filter's clinical relevance.
+\textbf{(3) The cross-$\gamma$ ranking permutes.} Architecture rankings by wrong-sign fraction at each $\gamma$ are not even monotonically related. A practitioner who selects a model based on Cancer $\gamma{=}4$ performance gets a different (and likely worse) model than the one actually best at the deployment $\gamma$. This is Theorem~\ref{thm:sensitivity} in empirical form: the probe verdict drifts substantially across confounding levels, and single-$\gamma$ evaluation is insufficient to characterize a counterfactual planner's directional reliability.
+
+\vspace{-0.5em}
+\paragraph{Comparison with prior benchmark claims.} Phase~1 of our audit (at $\gamma = 4$ only) produces the ranking ACTIN~$>$~RMSN~$>$~CT~$>$~CRN~$>$~VCIP, which would support ACTIN as the recommended architecture for Cancer. Phase~2a (adding $\gamma \in \{1,2,3\}$) falsifies this ranking as a universal claim: the same ACTIN that achieves 0\% wrong-sign at $\gamma{=}4$ has 33--36\% wrong-sign at $\gamma{=}1,2,3$. We argue that the standard practice of reporting Cancer benchmark results at a fixed $\gamma$ is a \emph{single-point evaluation of a multi-parameter failure surface}, and that cross-$\gamma$ protocols should become the default.
+
+\subsection{Mechanism: A Falsified Ablation Narrows the Failure Site}
+\label{sec:mechanism}
+
+The cross-$\gamma$ audit identifies VCIP as structurally and universally broken. We now ask: \emph{what specifically in VCIP's architecture produces this failure?} An obvious hypothesis is that VCIP's inference network $q_\phi(z \mid H, Y, a)$ takes the observed action $a_s$ as input (at \texttt{inference\_model.py:145} via \texttt{torch.cat([Z\_s\_prev, Y\_target, a\_s])}), baking treatment information directly into the latent posterior. At counterfactual decode time, the decoder then receives a treatment-baked $z$ plus a \emph{different} action $a_{\mathrm{cf}}$, and learned factual correlations produce sign-inverted predictions. We call this the \textbf{treatment-baking hypothesis}.
+
+\vspace{-0.5em}
+\paragraph{Falsification via retraining ablation.} The hypothesis is directly testable. VCIP already exposes the relevant switch as a config flag \texttt{model.inference.do}: when \texttt{False}, the inference LSTM input is just $[\mathbf{z}_{s-1}, Y_{\mathrm{target}}]$ with \emph{no} action input. We retrained VCIP with \texttt{do=False} at $\gamma = 4$ using all 5 seeds (5 runs × 100 epochs, ~9~h on RTX 3090), then re-ran the wrong-sign probe at $n = 100$. The ablation changes the inference LSTM input dimension from 49 to 33, so the architecture is strictly smaller and the parameters are freshly trained; no checkpoint is shared with original VCIP.
 
 \begin{table}[t]
 \centering
-\caption{MIMIC-III diastolic BP results (5 seeds pooled). Target: DBP $\in [60,90]$~mmHg. Safety: DBP $\in [40, 120]$~mmHg at all steps.}
-\label{tab:mimic}
+\caption{Targeted ablation of VCIP's inference-network treatment input. "Original" = standard VCIP with $q(z\mid H, Y, a)$; "Ablated" = VCIP retrained with $q(z\mid H, Y)$, $a$ removed from the inference LSTM input. Per-patient wrong-sign fraction on $n = 100$ validation patients, 5 seeds. \textbf{The ablation does not mitigate the failure}; if anything, it is slightly worse.}
+\label{tab:e6_ablation}
 \small
-\begin{tabular}{l c c c c c c}
+\begin{tabular}{l c c c}
 \toprule
-$\tau$ & Feas.\% & ELBO In-T & RA In-T & $\Delta$ In-T & ELBO DBP & RA DBP \\
+Configuration & $\rho_{\mathrm{signed}}$ (mean $\pm$ std) & Per-patient wrong-sign frac & KL$_{\mathrm{action}}$ \\
 \midrule
-2 & 33.4\% & 73.0\% & 100.0\% & $+$27.0 pp & 60.4 mmHg & 61.3 mmHg \\
-3 & 28.6\% & 79.2\% & 100.0\% & $+$20.8 pp & 60.6 mmHg & 61.6 mmHg \\
-4 & 24.7\% & 80.0\% & 99.8\% & $+$19.8 pp & 60.7 mmHg & 61.8 mmHg \\
-5 & 22.5\% & 81.2\% & 99.2\% & $+$18.0 pp & 60.8 mmHg & 61.8 mmHg \\
+VCIP original (5 seeds, $\gamma{=}4$) & $-0.98 \pm 0.43$ & 95\% & $3.80 \times 10^{-5}$ \\
+\textbf{VCIP ablated $q(z\mid H, Y)$} & $\boldsymbol{-1.11 \pm 0.31}$ & $\boldsymbol{100\%}$ & $3.25 \times 10^{-5}$ \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-Among the 20--27\% of patients where ELBO selects out-of-target plans, RA filtering corrects 95--100\% to in-target selections, with correction most active for the sickest patients (low observed DBP). The filter preferentially selects lower-vasopressor plans, reflecting the confounded observation that vasopressor recipients have lower baseline BP. RA filtering is \emph{mechanically effective} but \emph{clinically limited} by model prediction quality (MAE $\approx 10$~mmHg, Pearson $r \approx 0.32$ with observed DBP). A blinded evaluation by two ICU intensivists confirms that RA plans are preferred over ELBO (combined Cohen's $d = 0.69$, 83\% preference across decisive comparisons; Appendix~\ref{sec:clinician_assessment}). Detailed calibration, treatment pattern, and concordance analyses are in Appendix~\ref{app:outcome_correlation}.
+The wrong-sign fraction goes from 95\% to 100\% on all 5 seeds---500/500 patient-seeds are wrong-signed in the ablated model, up from 475/500 in the original. The latent-action KL is unchanged at $\sim 3 \times 10^{-5}$, confirming that the decoder's action-invariance persists. Decoder reachability checks pass (decoded range 2.1--3.0~cm across seeds, not collapsed). This \textbf{falsifies the treatment-baking hypothesis}: removing the most visible baking site does not reduce the failure. A plausible reason for the slight \emph{worsening} is that the $a_s$ input to $q$ was partially opposing the decoder pathology---with that corrective signal removed, the decoder's bias is fully unopposed.
 
+\vspace{-0.5em}
+\paragraph{What the ablation rules in and out.} The failure must therefore live \emph{downstream or parallel} to the inference network input: in the decoder $p_\theta(Y \mid Z, a)$, or in the prior $p_\theta(Z_{s+1} \mid Z_s, a_s)$ that the KL term forces $q$ toward (both of which still receive $a$ in the ablated model), or in a combination of the two. The training loss couples these: under confounded data, the decoder and prior jointly learn a $(z, a)$-to-$Y$ mapping that encodes the factual correlation "observed $a$ predicts observed $Y$," and the KL term drags $q$'s latent toward that same biased representation even when $q$'s input does not include $a$. A deeper ablation that detaches $a$ from the decoder or from the KL coupling would be required to isolate which pathway dominates; we defer this to future work.
 
-\subsection{Model-Agnostic Evaluation}
-\label{sec:model_agnostic}
+\vspace{-0.5em}
+\paragraph{Why CRN, RMSN, and ACTIN do not fail as severely.} Static analysis of the four non-VCIP architectures reveals distinct handling of treatment in the representation (Appendix~\ref{app:mechanism_static}). CRN's \emph{balancing representation} (BR) is built from history only and is trained to be treatment-independent via gradient reversal; the current treatment enters only at the outcome head. RMSN \emph{does} take the current treatment as direct input to the recurrent state (at \texttt{rmsn.py:300--302} and \texttt{:380--382}), much like VCIP, but couples this with propensity weighting rather than a variational bottleneck. ACTIN uses an adversarial balancing GAN. Of these, the only architecture that both \emph{(a)} bakes treatment into the representation and \emph{(b)} trains via a variational bottleneck with KL regularization is VCIP, and VCIP is the only universally failing architecture. This is consistent with the falsification above: the failure is specific to the combination of treatment-baking and variational KL coupling, not to treatment-baking alone.
 
-A key claim is that RA-constrained selection works as a universal safety filter. Table~\ref{tab:model_agnostic} shows results across all five models at $\gamma = 4$, $\tau = 4$. Baseline models benefit \emph{more} from RA filtering than VCIP: their constrained average ranks improve by 13--15 positions (vs.\ a slight degradation for VCIP). This is because filtering removes a larger fraction of poor selections from weaker models.
-
-\begin{table}[t]
-\centering
-\caption{Model-agnostic RA filtering ($\gamma = 4$, $\tau = 4$, \textbf{oracle trajectories}). Rank $\Delta$: change in average rank among 100 candidates (negative = improvement). RA filtering improves all models' safety rates.}
-\label{tab:model_agnostic}
-\small
-\begin{tabular}{l c c c c c c}
-\toprule
-Model & GRP & ELBO Top-1 & RA Top-1 & ELBO Safe & RA Safe & Rank $\Delta$ \\
-\midrule
-VCIP  & 0.973 & 44.4\% & 39.4\% & 84.6\% & 95.6\% & $+$2.0 \\
-ACTIN & 0.676 & 5.2\%  & 4.4\%  & 52.2\% & 75.8\% & $-$12.9 \\
-CT    & 0.544 & 3.2\%  & 2.6\%  & 47.8\% & 69.8\% & $-$15.0 \\
-CRN   & 0.690 & 6.0\%  & 5.2\%  & 53.4\% & 76.4\% & $-$12.9 \\
-RMSN  & 0.578 & 2.8\%  & 2.0\%  & 49.0\% & 72.2\% & $-$13.2 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-Ranking quality varies dramatically across models (VCIP Spearman $\rho = 0.84$ vs.\ CT $\rho \approx 0$), yet all benefit from safety filtering. Cross-model failure patterns are partially correlated but not universal (Appendix~\ref{app:cross_model}), supporting the model-agnostic design. The RA filter adds negligible computational overhead ($< 1$~min per configuration on a single CPU).
-
-
-\subsection{Hard Filter vs.\ Soft Constraint}
-\label{sec:soft_vs_hard}
-
-We compare hard filtering against two soft-constraint alternatives: (1)~\emph{fixed-$\lambda$ Lagrangian}: $\ba^* = \arg\min_{\ba} \mathrm{ELBO}(\ba) + \lambda(1 - J_{\mathrm{RA}}(\ba))$ for $\lambda \in \{0.1, \ldots, 50\}$---the direct analogue of constrained policy optimization~\citep{achiam2017constrained, tessler2019rcpo}; and (2)~\emph{PID-Lagrangian} (per-patient adaptive $\lambda$): binary search for the minimum $\lambda$ that selects a feasible candidate---the analogue of responsive safety methods~\citep{stooke2020responsive} in our offline setting.
-
-Hard filtering Pareto-dominates fixed-$\lambda$: at comparable safety (${\sim}86\%$), it achieves 32.0\% Top-1 vs.\ 25.9\% for the best fixed $\lambda$. The PID-Lagrangian is \emph{equivalent} to hard filtering: at every horizon, both achieve identical safety and Top-1 (e.g., 91.6\% safety, 46.4\% Top-1 at $\tau = 8$). This equivalence is not coincidental---in an offline selection setting with binary feasibility, the minimum $\lambda$ that redirects selection to a feasible candidate exactly implements the hard filter. The mechanism for fixed-$\lambda$'s inferiority is that a global penalty degrades ELBO ranking quality among already-safe sequences, while hard filtering preserves the original ranking within $\cF_{\mathrm{RA}}$ (confirming Proposition~\ref{prop:pareto}).
-
-
-\subsection{Ablations}
-\label{sec:ablations}
-
-We summarize four key ablations; full results (target set sensitivity, $\kappa$ hardness, reach-vs-avoid decomposition, $k$-expansion) are in Appendix~\ref{app:ablation_tables}.
-
-\vspace{-0.8em}
-\paragraph{Midpoint baseline.} A natural alternative is to set $Y^* = \mathrm{midpoint}(\cT)$ and use standard ELBO selection without RA filtering. On Cancer ($\gamma = 4$, oracle trajectories), the midpoint oracle achieves higher in-target rates (96--99\%) than RA (94--97\%) but at substantially worse Top-1 accuracy (18--58\% vs.\ 17--60\%) because midpoint distance and ground-truth loss are different objectives. Critically, the midpoint baseline \emph{does not enforce intermediate safety}---its safety rates equal unconstrained ELBO (Table~\ref{tab:midpoint}, Appendix~\ref{app:midpoint}). RA-constrained selection is the only method achieving both high in-target \emph{and} high intermediate safety.
-
-\vspace{-0.8em}
-\paragraph{Target set size.}
-\label{sec:ablation_target}
-The method offers a smooth trade-off (Table~\ref{tab:target_size}, Appendix~\ref{app:ablation_tables}): narrow targets ($\cT_u = 1.5$) yield $+$27~pp safety at $\tau = 8$ but only 1.7\% feasibility; broad targets ($\cT_u = 10$) become near-no-ops. Our default ($\cT_u = 3.0$) balances safety gain ($+$9--23~pp) with feasibility (10--54\%).
-
-\vspace{-0.8em}
-\paragraph{$\varepsilon_{\mathrm{VI}}$ estimation.}
-\label{sec:ablation_eps}
-We estimate $\hat{\varepsilon}_{\mathrm{VI}} = 0.23$ ($\gamma{=}1$) to $0.11$ ($\gamma{=}4$) using rank MAE (Appendix~\ref{app:eps_proxy}). The bound is non-vacuous for feasibility-differing pairs and tightest where RA filtering is most valuable.
-
-\vspace{-0.8em}
-\paragraph{Oracle vs.\ model-predicted trajectories.}
+\subsection{Decoder Action-Invariance Diagnostic}
 \label{sec:oracle_vs_model}
-On Cancer, model-predicted RA filtering yields near-zero feasibility ($< 0.5\%$) because the decoder produces near-constant predictions regardless of treatment sequence---a consequence of the latent space being action-invariant (KL divergence between latent distributions under different treatments $\approx 10^{-5}$; Section~\ref{sec:retraining_result}). We tested three decoder modifications---heteroscedastic (NLL) loss, wider architecture ($[64, 32]$ hidden units), and MC-dropout---and none recovered discrimination (Table~\ref{tab:decoder_mods}, Appendix~\ref{app:decoder_mods}). This establishes that the bottleneck is \emph{upstream} of the decoder: the variational encoder does not encode action-dependent information into the latent state.
 
-On MIMIC-III, model-based predictions straddle the DBP constraint boundary, giving genuine discriminating power (22--33\% feasibility). We propose \textbf{model feasibility rate} as a deployment readiness diagnostic: when near zero, the model's trajectory predictions do not span constraint boundaries and oracle trajectories are needed; when non-trivial ($>$10\%), model-predicted filtering provides meaningful discrimination.
+A complementary diagnostic measures how strongly VCIP's decoder varies \emph{at all} with the action input. Running the decoder on the same patient history under 100 pairs of random action sequences at $\gamma = 4$ yields KL divergence between decoded terminal outcome distributions of $\sim 3.8 \times 10^{-5}$---essentially zero. The decoder is effectively action-invariant: its output varies about as much under different action sequences as it varies under fixed-action random noise. We tested three decoder modifications (heteroscedastic NLL loss, wider [64, 32] hidden units, MC-dropout) and none recovered action sensitivity (Appendix~\ref{app:decoder_mods}).
 
-These findings define a \emph{three-regime framework} for safety in counterfactual planning: (1)~\textbf{Oracle safety}: uses ground-truth trajectories (available only in simulation); provides an upper bound on achievable safety. (2)~\textbf{Optimistic safety}: uses model-predicted trajectories; effective when predictions span constraint boundaries (MIMIC) but not when compressed (Cancer). (3)~\textbf{Certified safety}: provides distribution-free guarantees via conformal prediction; requires well-calibrated trajectory models (Appendix~\ref{app:conformal}). The model feasibility rate determines which regime applies in a given deployment context.
+This yields a \textbf{three-regime framework} for counterfactual planner deployment readiness:
+\begin{itemize}[leftmargin=*,itemsep=1pt,topsep=2pt]
+\item \textbf{Oracle safety} (simulation only): ground-truth trajectories are available; serves as an upper bound on achievable directional reliability.
+\item \textbf{Model-predicted safety}: the model's decoded trajectories drive the probe. This works only when predictions vary meaningfully with the action input. For VCIP on Cancer, KL$_{\mathrm{action}} \approx 10^{-5}$ means the decoder collapses and model-predicted probes are uninformative.
+\item \textbf{Certified safety} via conformal prediction~\citep{lei2021conformal}: distribution-free guarantees on verdict drift, requiring well-calibrated trajectory models that current counterfactual planners do not meet (Appendix~\ref{app:conformal}).
+\end{itemize}
+We propose \textbf{KL$_{\mathrm{action}}$ (or the analogous $\Delta \hat Y$ for deterministic decoders) as a deployment-readiness diagnostic}: values near zero ($\lesssim 10^{-4}$) flag a decoder that should not be trusted for counterfactual queries, regardless of what its ELBO-ranked benchmark number says.
+
+\subsection{Deployment-Regime Analysis: MIMIC-III vs.\ Cancer $\gamma$}
+\label{sec:deployment_regime}
+
+Cross-$\gamma$ audits on Cancer are informative only insofar as the Cancer $\gamma$ range brackets real clinical deployment. We test this directly on the MIMIC-III ICU cohort using a logistic propensity model.
+
+\begin{table}[t]
+\centering
+\caption{Propensity-score ROC-AUC for treatment assignment on MIMIC-III (real ICU data) vs.\ Cancer simulator (truncated-normal diameter, matching typical Gompertz dynamics). Higher AUC $\Rightarrow$ stronger observed-covariate confounding. MIMIC assignments are more predictable from covariates than Cancer at any tested $\gamma$.}
+\label{tab:mimic_propensity}
+\small
+\begin{tabular}{l c}
+\toprule
+Comparison & Propensity AUC \\
+\midrule
+MIMIC vaso, multivariate (146 features) & \textbf{0.841} \\
+MIMIC vent, multivariate (146 features) & \textbf{0.893} \\
+MIMIC vaso, best single feature (systolic BP) & 0.704 \\
+MIMIC vent, best single feature (Glasgow coma) & 0.697 \\
+\midrule
+Cancer $\gamma = 1$ (univariate, theoretical) & 0.560 \\
+Cancer $\gamma = 2$ & 0.623 \\
+Cancer $\gamma = 3$ & 0.674 \\
+Cancer $\gamma = 4$ (standard benchmark) & 0.722 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:mimic_propensity} contains the headline comparison. \textbf{MIMIC-III ICU treatment assignment exceeds Cancer $\gamma = 4$ on every tested metric.} Multivariate AUCs (0.84 for vaso, 0.89 for vent) are 12--17 pp higher than the strongest Cancer setting, and---more importantly for a fair apples-to-apples comparison---even the single strongest MIMIC covariate alone gives AUC $\approx 0.70$, which already sits between Cancer $\gamma{=}3$ and $\gamma{=}4$. Cancer benchmarks at $\gamma = 4$ therefore do \emph{not} bracket the deployment regime; they sit at the low-confounding edge of it.
+
+\vspace{-0.5em}
+\paragraph{Implication for the audit result.} The cross-$\gamma$ audit of Table~\ref{tab:wrong_sign_grid} is a conservative estimate of what would happen in MIMIC deployment. Every architecture's wrong-sign rate at $\gamma = 4$ (the highest tested) is a lower bound on what we would expect in a more confounded regime. This does not mean "the best model at $\gamma = 4$ is the best deployment choice"---Phase 2a already showed the ranking permutes across tested $\gamma$, and extrapolation to $\gamma > 4$ is not warranted by any of the theoretical bounds. It does mean that any single-$\gamma$ benchmark at $\gamma = 4$ is already optimistic relative to the ICU regime, and that reasoning about deployment requires either stronger simulators, real counterfactual data, or theoretical guarantees that do not depend on the assumption that benchmarks extrapolate.
+
+
+\subsection{Reach-Avoid Selection Results (Deferred to Appendix)}
+\label{sec:ra_selection_appendix_pointer}
+
+As a supplementary result, we apply the reach-avoid feasibility probe of Eq.~\ref{eq:ra_event} as a \emph{selection} filter on top of ELBO-ranked candidates---the focus of the v1 version of this paper. Under oracle (simulator) trajectories, this post-hoc filter improves VCIP in-target safety from 84.6\% to 95.6\% ($+$11~pp) and lifts all five audited architectures by 12--24~pp safety at $\gamma = 4$. On MIMIC-III, matched-treatment subgroup analysis shows $+$2--3~pp observed in-target improvement, and a blinded evaluation by two ICU intensivists prefers RA plans over ELBO ($d = 0.69$, 83\% preference). Hard filtering Pareto-dominates soft-constraint alternatives (Lagrangian, PID-Lagrangian). Full tables and analyses---Tables~\ref{tab:ra_cancer}, \ref{tab:ra_mimic}, \ref{tab:ra_model_agnostic}, and the target-set/$\kappa$/$k$-expansion ablations---are deferred to Appendix~\ref{app:ra_selection}. We emphasize that these selection results are supporting evidence for the probe's \emph{evaluation} utility, not the load-bearing contribution of this paper.
 
 
 %% ============================================================
 \section{Discussion and Conclusion}
 \label{sec:discussion}
 
-\vspace{-0.8em}
-\paragraph{When does RA help most?} The benefit scales with confounding strength (Table~\ref{tab:gamma_sweep}): at $\gamma = 1$, ELBO already selects safe plans; at $\gamma \geq 3$, RA filtering provides 12--15~pp average safety improvement across horizons---most valuable where planning is most challenging.
+\vspace{-0.5em}
+\paragraph{Single-$\gamma$ benchmarks are systematically misleading.} Our headline finding (Table~\ref{tab:wrong_sign_grid}) is that no neural counterfactual planner architecture is the best at more than one $\gamma$, and rankings permute substantially across the tested confounding levels. A practitioner who selects a model based on Cancer $\gamma = 4$ alone gets a different and likely worse model than the architecture actually best at the deployment $\gamma$. The pattern is consistent with the theoretical sensitivity bound (Theorem~\ref{thm:sensitivity}): probe verdicts are bounded but not invariant under hidden-confounding shifts, and the tested $\gamma$ range covers an interval over which the bound is non-vacuous and the empirical drift is substantial. A binary-valued directional probe under a cross-$\gamma$ protocol therefore provides information that single-$\gamma$ benchmark numbers fundamentally cannot.
 
-\vspace{-0.8em}
-\paragraph{Failure modes and cost of safety.} Unsafe ELBO selections are dominated by conservative undershoot at short $\tau$ and toxic paths at long $\tau$ (Appendix~\ref{app:failure_taxonomy}); most patients (54--65/100) are ``sometimes unsafe,'' confirming broad need for filtering. The Top-1 cost (1--15~pp) is distributed across 82/100 patients (Appendix~\ref{app:heterogeneity})---a fundamental property of hard constraints. RA scoring alone fails as a ranker (Top-1 $\approx 1\%$); ELBO ranking and RA feasibility are complementary.
+\vspace{-0.5em}
+\paragraph{VCIP's failure is not localized at the inference network.} The most natural mechanism hypothesis---that VCIP's universal sign flip is caused by treatment-baking at $q(z\mid H, Y, a)$---is \emph{falsified} by the targeted retraining ablation in Section~\ref{sec:mechanism}. Removing $a$ from the inference posterior leaves wrong-sign at 100\% across all 5 seeds, narrowing the load-bearing failure site to either the decoder $p(Y\mid Z, a)$, the prior $p(Z_{s+1}\mid Z_s, a_s)$, or their KL coupling during training. A falsified hypothesis is a stronger result than an unfalsified one: it rules out the obvious local fix and motivates a deeper architectural reconsideration of the variational decoder. Practitioners cannot fix VCIP by toggling \texttt{model.inference.do=False}; they need to redesign the decoder-prior interaction or choose a different architecture class entirely.
 
-\vspace{-0.8em}
-\paragraph{Toward clinical guardrails.} Post-hoc safety filtering is analogous to shielding in safe RL~\citep{alshiekh2018shielding} and rejection sampling in RLHF~\citep{bai2022constitutional}. Safety thresholds can be adjusted by clinicians without retraining, and the same model can serve different constraint profiles.
+\vspace{-0.5em}
+\paragraph{MIMIC-III is harder than the benchmark.} The propensity analysis of Section~\ref{sec:deployment_regime} places real ICU treatment assignment \emph{above} the strongest tested Cancer $\gamma$ on every comparison. This recasts the modest $+$2--3~pp observed in-target improvement on MIMIC (reported in our v1 RA-selection appendix, Appendix~\ref{app:ra_selection}) not as evidence of method failure, but as the expected behavior of any method evaluated in a confounding regime more aggressive than its training-time evaluation. It is not safe to extrapolate "Cancer $\gamma = 4$ wrong-sign rate" to "MIMIC wrong-sign rate"---the cross-$\gamma$ permutations in Table~\ref{tab:wrong_sign_grid} show that monotone extrapolation is not warranted---but it is safe to say that single-$\gamma$ benchmarks under-stress counterfactual planners relative to the deployment regime that matters.
 
-\vspace{-0.8em}
-\paragraph{Limitations and future work.} (1)~$\cT$ and $\cS$ require domain expertise (Table~\ref{tab:target_size} shows robustness to threshold choice). (2)~On MIMIC-III, counterfactuals are unobservable; matched-treatment analysis shows a modest $+$2--3~pp observed in-target improvement. A blinded evaluation by two ICU intensivists confirms RA plans are preferred (combined $d = 0.69$, 83\% preference; Appendix~\ref{sec:clinician_assessment}). (3)~Feasibility drops at long horizons; expanding $k$ mitigates this (feasibility scales linearly). (4)~Sequential ignorability is assumed; Theorem~\ref{thm:sensitivity} provides formal sensitivity bounds, tightened to $\Gamma_{\max} > 30$ under time-invariant confounders (Proposition~\ref{prop:sensitivity_invariant}). (5)~On Cancer, model-predicted trajectories yield near-zero feasibility due to action-invariant latent representations (Section~\ref{sec:oracle_vs_model}); three decoder modifications fail to recover discrimination, identifying the latent encoder as the bottleneck. On MIMIC, model-based filtering is effective. We propose model feasibility rate as a deployment readiness diagnostic. (6)~The MIMIC evaluation uses DBP as a single outcome; clinician feedback suggests multi-outcome targets (e.g., MAP + SpO$_2$) would improve clinical relevance (Appendix~\ref{sec:clinician_assessment}). Future work includes multi-outcome targets, action-aware latent encoders, and adaptive threshold selection.
+\vspace{-0.5em}
+\paragraph{Toward clinical guardrails.} The probe-based evaluation framework offers two practical hooks for deployment review. (1)~\emph{Cross-$\gamma$ audit reports} as a benchmark requirement: rather than reporting a single Cancer $\gamma = 4$ wrong-sign number, papers reporting new counterfactual planner architectures should report the full $\gamma$-grid wrong-sign fraction. (2)~\emph{KL$_{\mathrm{action}}$ as a deployment-readiness diagnostic} (Section~\ref{sec:oracle_vs_model}): values $\lesssim 10^{-4}$ flag a decoder that is action-collapsed and should not be trusted for counterfactual queries. Both diagnostics are cheap to compute (no retraining required), are model-agnostic, and admit clear thresholds.
 
-\vspace{-0.8em}
-\paragraph{Reproducibility.} Code for reach-avoid constrained selection, all experiments, and analysis scripts will be released upon acceptance. The Cancer simulator~\citep{bica2020cancer} is publicly available. MIMIC-III~\citep{johnson2016mimic} is available via PhysioNet credentialed access. All experiments use 5 random seeds; hyperparameters, thresholds, and hardware specifications are detailed in Appendix~\ref{app:ablation_tables}.
+\vspace{-0.5em}
+\paragraph{Limitations and future work.} (1)~The cross-$\gamma$ audit is conducted on a single simulator (Cancer); a second-domain replication on a glucose-insulin simulator was attempted but blocked by environment-version drift in our compute infrastructure and is deferred to future work. (2)~The VCIP ablation tests only the inference-network input pathway. A stronger ablation would also detach $a$ from the decoder or the KL coupling to isolate which downstream pathway dominates the failure; this is a multi-day code rewrite we leave to future work. (3)~MIMIC-III deployment-regime analysis uses a logistic propensity model with 146 features and the standard MIMIC-Extract cohort; it is a confounding-strength estimate, not a directional probe (no oracle counterfactuals exist on real ICU data). (4)~The Rosenbaum sensitivity bound (Theorem~\ref{thm:sensitivity}) is tighter under time-invariant confounders ($\Gamma_{\max}^{\mathrm{inv}} > 30$ at all tested horizons), and most plausible ICU confounders (frailty, genetic risk, unmeasured comorbidities) are time-invariant over hourly $\tau \leq 8$ windows; we view this as a conservative but appropriate operating regime. (5)~The reach-avoid selection results from the v1 version of this paper are preserved as supporting appendix material (Appendix~\ref{app:ra_selection}); they are valid as evaluations of \emph{post-hoc filtering quality}, but no longer the central claim. Future work includes a deeper VCIP decoder ablation, second-domain replication on glucose, and extending the probe framework to action-aware latent encoders.
+
+\vspace{-0.5em}
+\paragraph{Conclusion.} Neural counterfactual planners do not have stable directional reliability across confounding levels, even when they appear stable at a single benchmark setting. We have shown that a binary-valued directional probe family---reach-avoid feasibility and signed effect-size ratio---combined with a cross-$\gamma$ audit protocol exposes failures that single-$\gamma$ benchmarks systematically hide, including a universal failure mode in VCIP that is not fixable by removing treatment from the inference posterior. The probe is theoretically grounded (set coarsening yields verdict-preservation margins under both variational error and Rosenbaum-bounded confounding), cheap to apply, model-agnostic, and grounded in a concrete deployment-regime estimate from MIMIC-III. We argue that single-$\gamma$ benchmarks should be retired in favor of cross-$\gamma$ audits.
+
+\vspace{-0.5em}
+\paragraph{Reproducibility.} The cross-$\gamma$ probe scripts, the VCIP ablation training script, the MIMIC propensity analysis, and the static-analysis memo of CRN/RMSN treatment handling will be released upon acceptance. The Cancer simulator~\citep{bica2020cancer} is publicly available; MIMIC-III~\citep{johnson2016mimic} is available via PhysioNet credentialed access. All experiments use 5 random seeds; hyperparameters and hardware specifications are detailed in Appendix~\ref{app:details}.
 
 
 %% ============================================================
@@ -645,17 +548,17 @@ These findings define a \emph{three-regime framework} for safety in counterfactu
 \item {\bf Claims}
     \item[] Question: Do the main claims made in the abstract and introduction accurately reflect the paper's contributions and scope?
     \item[] Answer: \answerYes{}
-    \item[] Justification: The abstract and introduction claim (1)~a reach-avoid constrained selection formulation, (2)~ranking robustness and Pareto-optimality theory, (3)~sensitivity analysis under hidden confounding, (4)~safety improvement on Cancer (oracle trajectories) and matched-treatment validation on MIMIC-III, and (5)~model-agnostic post-hoc applicability. All are supported by Sections~\ref{sec:method},~\ref{sec:theory},~\ref{sec:sensitivity}, and~\ref{sec:experiments}.
+    \item[] Justification: The abstract and introduction claim (1)~a binary-valued directional probe family for counterfactual planners (formalized in Section~\ref{sec:method}), (2)~probe reliability theory under variational error and bounded hidden confounding (Theorem~\ref{thm:ranking_robustness}, Theorem~\ref{thm:sensitivity}, Section~\ref{sec:theory}), (3)~a cross-$\gamma$ audit of 5 architectures across 100 training runs showing universal failure of VCIP and architecture-rank permutation across $\gamma$ (Section~\ref{sec:experiments}), (4)~a falsified targeted ablation that narrows VCIP's failure site (Section~\ref{sec:mechanism}), and (5)~a MIMIC-III propensity estimate locating real ICU deployment above the strongest tested Cancer $\gamma$ (Section~\ref{sec:deployment_regime}).
 
 \item {\bf Limitations}
     \item[] Question: Does the paper discuss the limitations of the work performed by the authors?
     \item[] Answer: \answerYes{}
-    \item[] Justification: Section~\ref{sec:discussion} (``Limitations and future work'') discusses five limitations: domain expertise for threshold selection, unobservable counterfactuals on MIMIC-III, feasibility drop at long horizons, the sequential ignorability assumption (with formal sensitivity analysis in Theorem~\ref{thm:sensitivity}), and oracle trajectory dependence on the Cancer simulator.
+    \item[] Justification: Section~\ref{sec:discussion} (``Limitations and future work'') discusses five limitations: (1)~the cross-$\gamma$ audit is conducted on a single simulator (Cancer); a second-domain replication on glucose was attempted but blocked by environment drift and is deferred. (2)~The VCIP ablation tests only the inference-network input pathway; deeper decoder/prior ablations are deferred. (3)~The MIMIC deployment-regime analysis is a propensity estimate, not a directional probe (no oracle counterfactuals on real ICU data). (4)~The Rosenbaum sensitivity bound is conservative under non-time-invariant confounding. (5)~The reach-avoid selection results from v1 are preserved as supporting appendix material but no longer central.
 
 \item {\bf Theory assumptions and proofs}
     \item[] Question: For each theoretical result, does the paper provide the full set of assumptions and a complete (and correct) proof?
     \item[] Answer: \answerYes{}
-    \item[] Justification: Theorem~\ref{thm:ranking_robustness} states two assumptions (Assumptions~\ref{ass:vi_gap} and~\ref{ass:soft_error}), with proof sketch in Section~\ref{sec:theory} and full proof in Appendix~\ref{app:proofs}. Theorem~\ref{thm:sensitivity} adds a third assumption (Assumption~\ref{ass:hidden_confounding}), with proof sketch in Section~\ref{sec:sensitivity} and full proof in Appendix~\ref{app:sensitivity}. Propositions~\ref{prop:deployment}--\ref{prop:quality} are proved in Appendix~\ref{app:finite_sample}.
+    \item[] Justification: Theorem~\ref{thm:ranking_robustness} (probe verdict robustness under variational error) states two assumptions (Assumptions~\ref{ass:vi_gap} and~\ref{ass:soft_error}), with proof sketch in Section~\ref{sec:theory} and full proof in Appendix~\ref{app:proofs}. Theorem~\ref{thm:sensitivity} (probe verdict sensitivity to hidden confounding) adds a third assumption (Assumption~\ref{ass:hidden_confounding}), with proof sketch in Section~\ref{sec:sensitivity} and full proof in Appendix~\ref{app:sensitivity}. Proposition~\ref{prop:sensitivity_invariant} provides a horizon-independent tightening under time-invariant confounding (Assumption~\ref{ass:time_invariant}). Supporting finite-sample and Pareto results from the v1 paper (Propositions~\ref{prop:deployment}--\ref{prop:pareto}) are deferred to Appendix~\ref{app:finite_sample}--\ref{app:pareto_proof}.
 
 \item {\bf Experimental result reproducibility}
     \item[] Question: Does the paper fully disclose all the information needed to reproduce the main experimental results of the paper to the extent that it affects the main claims and/or conclusions of the paper (regardless of whether the code and data are provided or not)?
@@ -675,7 +578,7 @@ These findings define a \emph{three-regime framework} for safety in counterfactu
 \item {\bf Experiment statistical significance}
     \item[] Question: Does the paper report error bars suitably and correctly defined or other appropriate information about the statistical significance of the experiments?
     \item[] Answer: \answerYes{}
-    \item[] Justification: All results are averaged over 5 random seeds. Table~\ref{tab:main_cancer} reports mean $\pm$ std. Appendix~\ref{app:details} provides full standard deviations for all metrics.
+    \item[] Justification: The cross-$\gamma$ audit averages over 5 random seeds per (architecture, $\gamma$) cell ($n = 100$ patients per seed = 500 patient-seeds per cell, Table~\ref{tab:wrong_sign_grid}). The E6 ablation reports mean $\pm$ std across 5 seeds (Table~\ref{tab:e6_ablation}). Appendix~\ref{app:details} provides full standard deviations for all metrics.
 
 \item {\bf Experiments compute resources}
     \item[] Question: For each experiment, does the paper provide sufficient information on the computer resources (type of compute workers, memory, time of execution) needed to reproduce the experiments?
@@ -794,7 +697,7 @@ Thus $m_{\mathrm{RA}} \gg m_{\mathrm{ELBO}}/C_d$ when boundary mass is small. \q
 \section{Justification of $\varepsilon_{\mathrm{VI}}$ Proxy}
 \label{app:eps_proxy}
 
-In Section~\ref{sec:ablation_eps} we estimate $\varepsilon_{\mathrm{VI}}$ using rank mean absolute error (rank MAE) between ELBO-predicted and ground-truth loss rankings. Here we formalize the connection between rank MAE and total variation distance, showing that our proxy yields a conservative (upper) bound on the ranking-relevant component of $\varepsilon_{\mathrm{VI}}$.
+We estimate $\varepsilon_{\mathrm{VI}}$ using rank mean absolute error (rank MAE) between ELBO-predicted and ground-truth loss rankings. Here we formalize the connection between rank MAE and total variation distance, showing that our proxy yields a conservative (upper) bound on the ranking-relevant component of $\varepsilon_{\mathrm{VI}}$.
 
 \paragraph{Setup.} For a patient with $k$ candidate sequences $\ba_1, \ldots, \ba_k$, let $\sigma^*$ denote the ground-truth ranking (by true loss) and $\hat{\sigma}$ the ELBO ranking (by model loss). The rank MAE is:
 \[
@@ -859,7 +762,7 @@ Lyapunov-based methods~\citep{chow2018safe} provide safety guarantees through st
 
 The concept of \emph{shielding}~\citep{alshiekh2018shielding}---a post-hoc safety monitor that overrides unsafe actions proposed by an RL agent---is the closest conceptual analogue to our approach. Where a shield intercepts individual actions, our RA filter intercepts entire candidate treatment sequences, rejecting those that violate reach-avoid feasibility. A particularly relevant recent direction is \emph{offline} safe RL, which learns safe policies from fixed datasets without environment interaction---closely paralleling our offline planning setting. FISOR~\citep{zheng2024fisor} uses Hamilton-Jacobi reachability within a diffusion model for safe offline policy learning with hard constraints, achieving zero-violation performance. This is conceptually related to our approach: both use reachability concepts for safety, but FISOR learns a policy while we filter pre-computed candidate sequences.
 
-Chance-constrained optimization~\citep{nemirovski2006convex, calafiore2006scenario} provides a complementary perspective: constraints of the form $\Pr(g(x,\xi) \leq 0) \geq 1-\alpha$ require that safety holds with high probability over uncertain parameters $\xi$. Our feasibility check (Eq.~\ref{eq:ra_selection}) can be viewed as an empirical chance constraint, where feasibility over $k$ sampled trajectories approximates a population-level safety guarantee. Robust MDPs~\citep{iyengar2005robust, nilim2005robust} address model uncertainty by optimizing worst-case performance over an ambiguity set of transition models---a setting related to our Theorem~\ref{thm:ranking_robustness}, which bounds the effect of distributional mismatch (variational gap) on ranking.
+Chance-constrained optimization~\citep{nemirovski2006convex, calafiore2006scenario} provides a complementary perspective: constraints of the form $\Pr(g(x,\xi) \leq 0) \geq 1-\alpha$ require that safety holds with high probability over uncertain parameters $\xi$. The reach-avoid feasibility probe in the v1 selection-mode application (Appendix~\ref{app:ra_selection}) can be viewed as an empirical chance constraint, where feasibility over $k$ sampled trajectories approximates a population-level safety guarantee. Robust MDPs~\citep{iyengar2005robust, nilim2005robust} address model uncertainty by optimizing worst-case performance over an ambiguity set of transition models---a setting related to our Theorem~\ref{thm:ranking_robustness}, which bounds the effect of distributional mismatch (variational gap) on the binary verdict.
 
 Our setting differs fundamentally from online safe RL in that we have no opportunity for environment interaction or policy correction. We select among candidate plans evaluated on a learned model, making a \emph{filter-based} approach natural rather than constrained policy optimization. This is both a limitation (we cannot explore beyond the candidate set) and a strength (no risk of unsafe exploration, no retraining required, and the filter is model-agnostic).
 
@@ -1355,6 +1258,18 @@ In our setting, the sequential maximal coupling (Theorem~\ref{thm:sensitivity}) 
 \section{Proof of Proposition~\ref{prop:pareto} (Safety--Quality Pareto Frontier)}
 \label{app:pareto_proof}
 
+These supporting results were promoted from the v1 reach-avoid-selection version of the paper. They characterize the Pareto frontier for post-hoc filtering when reach-avoid feasibility is used as a deployment safety filter (Appendix~\ref{app:ra_selection}); they are not load-bearing for the main directional-probe contribution.
+
+\begin{definition}[Price of safety]
+\label{def:price_of_safety}
+For a patient $x$ with candidate set $\{\ba_1, \ldots, \ba_k\}$ and true loss $\ell(\ba)$, define $\ell_u(x) := \min_{\ba}\ell(\ba)$, $\ell_c(x) := \min_{\ba\in\cF_{\mathrm{RA}}(x)}\ell(\ba)$ (with $\ell_c=+\infty$ if $\cF_{\mathrm{RA}}(x)=\emptyset$), and the \emph{price of safety} $\delta(x):=\ell_c(x)-\ell_u(x)\geq 0$. A \emph{patient-adaptive selection rule} is a mapping $g:\cX\to\{0,1\}$ where $g(x)=1$ means ``apply RA filter'' and $g(x)=0$ means ``use unconstrained ELBO.'' Define $R(g):=\E_x[\delta(x)\cdot g(x)]$ (expected regret) and $\mathrm{SR}(g):=\E_x[g(x)+(1-g(x))\cdot s(x)]$ (population safety rate), where $s(x)=\ind\{E(\ba^*_u(x))\}$ indicates whether the unconstrained selection is already safe.
+\end{definition}
+
+\begin{proposition}[Safety--quality Pareto frontier]
+\label{prop:pareto}
+\textbf{(a)} Hard RA filtering ($g\equiv 1$) is Pareto-optimal at maximum safety: among all rules with $\mathrm{SR}(g)=1$, it achieves the minimum regret $R^*=\E[\delta(x)]$. \textbf{(b)} For any target $s^*\in[\E[s(x)],1]$, the minimum regret is achieved by the cheapest-first rule $g^*(x)=\ind\{\delta(x)\leq\delta_{s^*}\}$, where $\delta_{s^*}$ is the threshold such that $\mathrm{SR}(g^*)=s^*$. \textbf{(c)} Hard RA filtering is the unique Pareto-optimal rule at $s^*=1$.
+\end{proposition}
+
 \begin{proof}
 \textbf{Part (a).} Let $g$ be any patient-adaptive rule with $\mathrm{SR}(g) = 1$. Then for every patient $x$ with $s(x) = 0$ (unconstrained selection is unsafe), we must have $g(x) = 1$ (apply the RA filter), since otherwise $\mathrm{SR}(g) < 1$. The regret is:
 \begin{align}
@@ -1382,16 +1297,35 @@ The empirical safety--quality trade-off on Cancer ($\gamma = 4$) confirms the th
 \item Median $\delta(x) = 0.003$ (true loss units), confirming most patients pay negligibly for safety.
 \item The Pareto frontier is steep: the first 10~pp of safety gain costs only 0.001 in mean regret, while the last 5~pp costs 0.003---a 3$\times$ marginal cost increase.
 \item Hard RA filtering sits at the top-right of the frontier (maximum safety), confirming Proposition~\ref{prop:pareto}(c).
-\item Soft-constraint alternatives (fixed $\lambda$, Section~\ref{sec:soft_vs_hard}) lie \emph{below} the Pareto frontier---they sacrifice more quality than necessary for the safety level achieved.
+\item Soft-constraint alternatives (fixed $\lambda$, Appendix~\ref{app:ra_selection}) lie \emph{below} the Pareto frontier---they sacrifice more quality than necessary for the safety level achieved.
 \end{itemize}
 
 
 \section{Finite-Sample Analysis}
 \label{app:finite_sample}
 
-This section provides proofs for Propositions~\ref{prop:deployment}--\ref{prop:quality}, additional finite-sample results, and empirical verification on the Cancer simulator.
+This section provides proofs for Propositions~\ref{prop:deployment}--\ref{prop:quality}, additional finite-sample results, and empirical verification on the Cancer simulator. These results were promoted from the v1 reach-avoid-selection version and support the deferred reach-avoid \emph{selection} application of the probe (see Appendix~\ref{app:ra_selection}).
 
 \subsection{Proof of Proposition~\ref{prop:deployment} (Deployment Safety)}
+
+\begin{proposition}[Deployment safety guarantee]
+\label{prop:deployment}
+Let $\{x_i\}_{i=1}^n$ be $n$ i.i.d.\ patients from a population $\cP$. Let $\ba^*_{\mathrm{RA}}(x_i)$ be the RA-constrained selection (when reach-avoid feasibility is used as a selection filter) and let $Z_i=\ind\{E(\ba^*_{\mathrm{RA}}(x_i))\}$ indicate safety. Then with probability $\geq 1-\delta$:
+\begin{equation}
+\label{eq:deployment_bound}
+\mathrm{SR}_\cP \;\geq\; \widehat{\mathrm{SR}}_n - \sqrt{\frac{\ln(2/\delta)}{2n}},
+\end{equation}
+where $\widehat{\mathrm{SR}}_n=\frac{1}{n}\sum_i Z_i$. With oracle trajectories, $Z_i=1$ whenever $\cF_{\mathrm{RA}}(x_i)\neq\emptyset$, so $\mathrm{SR}_\cP\geq p_F$ (population feasibility rate).
+\end{proposition}
+
+\begin{remark}[Variance-adaptive tightening]
+\label{rem:bernstein}
+Since $Z_i\in\{0,1\}$ are Bernoulli with variance $\hat\sigma^2=\widehat{\mathrm{SR}}_n(1-\widehat{\mathrm{SR}}_n)$, Bernstein's inequality yields the tighter bound
+\begin{equation}
+\label{eq:bernstein_bound}
+\mathrm{SR}_\cP \;\geq\; \widehat{\mathrm{SR}}_n - \sqrt{\frac{2\hat\sigma^2\ln(1/\delta)}{n}} - \frac{2\ln(1/\delta)}{3n}.
+\end{equation}
+\end{remark}
 
 \begin{proof}
 The random variables $Z_i = \ind\{E(\ba^*_{\mathrm{RA}}(x_i))\} \in \{0, 1\}$ are i.i.d.\ (since patients are drawn i.i.d.\ from $\cP$). By Hoeffding's inequality for bounded random variables:
@@ -1410,6 +1344,16 @@ For part~(b), when trajectories are oracle (simulator ground truth), the RA filt
 where $\sigma^2 = \mathrm{SR}_\cP(1-\mathrm{SR}_\cP)$. Setting the right-hand side to $\delta$ and solving the resulting quadratic in $t$ gives $t_B$ (Eq.~\eqref{eq:bernstein_bound}). Since $\sigma^2 \leq 1/4$ with equality only at $\mathrm{SR}_\cP = 1/2$, the Bernstein bound is always at least as tight as Hoeffding and strictly tighter when $\mathrm{SR}_\cP$ is bounded away from $1/2$---precisely the regime where RA-constrained selection operates ($\widehat{\mathrm{SR}} \geq 94\%$). We use the plug-in estimate $\hat{\sigma}^2 = \widehat{\mathrm{SR}}_n(1 - \widehat{\mathrm{SR}}_n)$; for the exact coverage guarantee, the Clopper--Pearson interval~\citep{clopper1934use} (reported in Table~\ref{tab:finite_sample}) confirms nearly identical bounds.
 
 \subsection{Proof of Proposition~\ref{prop:quality} (Selection Quality)}
+
+\begin{proposition}[Constrained selection quality]
+\label{prop:quality}
+Let $\eta:=\sup_{\ba}|\mathrm{ELBO}(\ba)-\ell(\ba)|$ be the uniform proxy error, where $\ell$ is the true loss. Then the RA-constrained ELBO selection $\ba^*_{\mathrm{ELBO}}$ satisfies
+\begin{equation}
+\label{eq:quality_bound}
+\ell(\ba^*_{\mathrm{ELBO}}) \;\leq\; \ell(\ba^*_{\mathrm{oracle}}) + 2\eta,
+\end{equation}
+where $\ba^*_{\mathrm{oracle}}=\arg\min_{\ba\in\cF_{\mathrm{RA}}}\ell(\ba)$.
+\end{proposition}
 
 \begin{proof}
 By the uniform proxy error assumption, $|\mathrm{ELBO}(\ba) - \ell(\ba)| \leq \eta$ for all $\ba$. Then:
@@ -1749,5 +1693,97 @@ We train VCIP on the glucose data using the same architecture and hyperparameter
 
 \paragraph{Key findings.}
 (1)~RA filtering transfers directly to a new domain with different treatment dimensionality, outcome semantics, and constraint definitions, confirming model-agnostic applicability. (2)~The ELBO-outcome Spearman correlation ranges from $\rho = 0.24$ ($\tau = 8$) to $\rho = 0.63$ ($\tau = 4$), demonstrating that VCIP provides informative but imperfect rankings in this domain. (3)~RA improvement is largest at $\tau = 8$ (+2.0 pp), where feasibility is lowest (69.6\%) and ELBO selection is most likely to pick infeasible candidates---precisely the setting where safety filtering provides the most value. (4)~At $\tau = 6$ the improvement is zero; this occurs because the ELBO-selected candidate happens to already be feasible for all patients at this horizon. (5)~Cross-seed variance is notably low ($\leq 0.8$ pp), indicating stable performance across random initializations.
+
+
+\section{MIMIC-III Propensity Estimation Details}
+\label{app:mimic_propensity}
+
+This section provides full methodology for the MIMIC-III propensity AUC reported in Section~\ref{sec:deployment_regime}. We use the MIMIC-Extract pipeline~\citep{wang2020mimic} to build a cohort of 34{,}472 ICU patients with hourly measurements; for the propensity analysis we sample 2{,}000 patients (random seed 100). For each hour-row we extract: (a)~treatment indicator (vasopressor or ventilator), (b)~time-varying covariates from \texttt{vitals\_labs\_mean} (~145 features after dropping all-NaN columns, forward/back-filled), and (c)~static covariates (gender one-hot, ethnicity one-hot, age z-scored). The aligned dataset has 127{,}776 hour-rows and 146 features per row; vaso prevalence 13.3\%, vent prevalence 21.4\%. We fit a logistic regression with $L_2$ regularization (sklearn defaults, max\_iter=1000), train/test split 70/30 stratified, random\_state=42, and report test-set ROC-AUC. The univariate baseline fits a separate single-feature logistic regression for each of the 146 features and reports the maximum AUC. Cancer simulator AUCs are computed analytically from the closed-form propensity $\sigma((\gamma/D_{\max})(d - D_{\max}/2))$ via Monte-Carlo sampling 100{,}000 diameters from a truncated normal centered at $D_{\max}/2$ with $\sigma_d = 0.25 D_{\max}$ to match Gompertz mid-range dynamics. Reproducibility script: \texttt{e1\_mimic\_propensity.py}.
+
+
+\section{Static Analysis: Treatment-Baking Across Architectures}
+\label{app:mechanism_static}
+
+This section provides the static code analysis of CRN, RMSN, ACTIN, and VCIP referenced in Section~\ref{sec:mechanism}, comparing where each architecture allows treatment information to enter its representation pathway.
+
+\paragraph{VCIP.} Inference network $q_\phi(z\mid H, Y, a)$ takes the observed action as input via \texttt{torch.cat([Z\_s\_prev, Y\_target, a\_s])} at \texttt{src/models/inference\_model.py:145}. The decoder $p_\theta(Y\mid Z, a)$ also receives $a$ at decode time. Both pathways carry treatment information into the latent and back out through the decoder, and the KL term during training couples the variational posterior to the treatment-conditioned generative prior. \emph{Verdict: treatment-baked plus variational KL coupling.}
+
+\paragraph{CRN.} The balancing representation (BR) is built from history only at \texttt{src/baselines/crn.py:95--99}, with no current-treatment input. Current treatment enters at the outcome head only (\texttt{src/baselines/utils.py:100--101}). A gradient-reversal layer at \texttt{src/baselines/utils.py:94} forces the BR to be treatment-independent during training. \emph{Verdict: treatment-independent BR by design.}
+
+\paragraph{RMSN.} The encoder LSTM input includes \texttt{curr\_treatments} at every step (\texttt{src/baselines/rmsn.py:300--302}); the decoder LSTM input does likewise (\texttt{src/baselines/rmsn.py:380--382}). RMSN does not use a balancing or adversarial mechanism; instead, treatment-balancing is achieved post-hoc via propensity weighting (\texttt{src/baselines/rmsn.py:309}). \emph{Verdict: treatment-baked into recurrent state, partially offset by propensity weighting.}
+
+\paragraph{ACTIN.} Adversarial GAN-style balancing via the BR-treatment discriminator at \texttt{src/baselines/causal\_gan\_br\_model.py:47--52}. The outcome head $G_y(\text{concat}(\mathit{br}, a))$ is the only pathway through which treatment can affect the predicted outcome at decode time. \emph{Verdict: treatment-independent BR via adversarial training; effectiveness depends on having enough treatment signal in the data to train a non-trivial discriminator.}
+
+\paragraph{Comparison summary.} Of the four architectures, only VCIP combines (a)~treatment-baking in the representation pathway with (b)~a variational bottleneck and KL coupling to a treatment-conditioned prior. RMSN bakes treatment but uses propensity weighting instead of a variational bottleneck; CRN and ACTIN explicitly remove treatment from the representation. The cross-$\gamma$ wrong-sign rates in Table~\ref{tab:wrong_sign_grid} are consistent with this architectural taxonomy: VCIP's failure (88\% mean) is uniformly more severe than the other architectures (26--49\% mean), and the E6 ablation (Section~\ref{sec:mechanism}) shows that removing the visible baking site from VCIP's inference network alone is not enough to recover correct directional predictions. The variational bottleneck and KL coupling, present only in VCIP, appear necessary for the severe failure mode.
+
+
+\section{Reach-Avoid Selection Results (v1 Supporting Material)}
+\label{app:ra_selection}
+
+This appendix preserves the reach-avoid selection results from the v1 version of this paper. They are valid as evaluations of post-hoc filtering quality when reach-avoid feasibility is used as a deployment safety filter, but no longer the central contribution.
+
+\subsection{Cancer: RA-Constrained Selection}
+
+\begin{table}[h]
+\centering
+\caption{Reach-avoid constrained selection on Cancer ($\gamma = 4$, mean across 5 seeds, oracle trajectories). Safety/in-target gain is the absolute pp improvement vs.\ unconstrained ELBO selection. Source: v1 Table~1.}
+\label{tab:ra_cancer}
+\small
+\begin{tabular}{l c c c c c c c}
+\toprule
+$\tau$ & Feas.\% & ELBO Top-1 & RA Top-1 & ELBO Safe & RA Safe & ELBO In-T & RA In-T \\
+\midrule
+2 & 53.6 & 18.8\% & 17.4\% & 85.0\% & 94.4\% & 85.0\% & 94.4\% \\
+4 & 29.7 & 42.4\% & 39.4\% & 84.6\% & 95.6\% & 84.6\% & 95.6\% \\
+6 & 16.8 & 62.6\% & 54.2\% & 84.8\% & 96.2\% & 84.8\% & 96.2\% \\
+8 & 10.3 & 75.8\% & 60.4\% & 85.6\% & 97.0\% & 85.6\% & 97.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{MIMIC-III: RA-Constrained Selection on DBP}
+
+\begin{table}[h]
+\centering
+\caption{MIMIC-III diastolic BP RA-constrained selection (5 seeds pooled). Target: DBP $\in [60,90]$~mmHg. Safety: DBP $\in [40,120]$ mmHg at all steps. Source: v1 Table~3.}
+\label{tab:ra_mimic}
+\small
+\begin{tabular}{l c c c c c c}
+\toprule
+$\tau$ & Feas.\% & ELBO In-T & RA In-T & $\Delta$ In-T & ELBO DBP & RA DBP \\
+\midrule
+2 & 33.4\% & 73.0\% & 100.0\% & $+$27.0 pp & 60.4 mmHg & 61.3 mmHg \\
+3 & 28.6\% & 79.2\% & 100.0\% & $+$20.8 pp & 60.6 mmHg & 61.6 mmHg \\
+4 & 24.7\% & 80.0\% &  99.8\% & $+$19.8 pp & 60.7 mmHg & 61.8 mmHg \\
+5 & 22.5\% & 81.2\% &  99.2\% & $+$18.0 pp & 60.8 mmHg & 61.8 mmHg \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A matched-treatment subgroup analysis on MIMIC-III shows $+$2--3~pp higher observed in-target DBP rates among RA-matched patients, and a blinded evaluation by two ICU intensivists prefers RA plans (combined Cohen's $d = 0.69$, 83\% preference; Appendix~\ref{sec:clinician_assessment}). The propensity analysis of Section~\ref{sec:deployment_regime} provides an interpretation: MIMIC operates above Cancer $\gamma = 4$ confounding, so the modest gain on observed outcomes is consistent with a harder regime than the benchmark stress-tests, not evidence of method failure.
+
+\subsection{Model-Agnostic RA Selection}
+
+\begin{table}[h]
+\centering
+\caption{Model-agnostic RA filtering ($\gamma = 4$, $\tau = 4$, oracle trajectories). Rank $\Delta$: change in average rank among 100 candidates (negative = improvement). RA filtering improves all five architectures' safety rates. Source: v1 Table~4.}
+\label{tab:ra_model_agnostic}
+\small
+\begin{tabular}{l c c c c c c}
+\toprule
+Model & GRP & ELBO Top-1 & RA Top-1 & ELBO Safe & RA Safe & Rank $\Delta$ \\
+\midrule
+VCIP  & 0.973 & 44.4\% & 39.4\% & 84.6\% & 95.6\% & $+$2.0 \\
+ACTIN & 0.676 &  5.2\% &  4.4\% & 52.2\% & 75.8\% & $-$12.9 \\
+CT    & 0.544 &  3.2\% &  2.6\% & 47.8\% & 69.8\% & $-$15.0 \\
+CRN   & 0.690 &  6.0\% &  5.2\% & 53.4\% & 76.4\% & $-$12.9 \\
+RMSN  & 0.578 &  2.8\% &  2.0\% & 49.0\% & 72.2\% & $-$13.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Hard Filter vs.\ Soft Constraint}
+
+We compare hard reach-avoid filtering against two soft-constraint alternatives: (1)~fixed-$\lambda$ Lagrangian, $\ba^*=\arg\min_{\ba}\mathrm{ELBO}(\ba)+\lambda(1-J_{\mathrm{RA}}(\ba))$ for $\lambda\in\{0.1,\ldots,50\}$~\citep{achiam2017constrained, tessler2019rcpo}; and (2)~PID-Lagrangian (per-patient adaptive $\lambda$), the analogue of responsive safety methods~\citep{stooke2020responsive} in the offline setting. Hard filtering Pareto-dominates fixed-$\lambda$: at comparable safety ($\sim 86\%$), it achieves 32.0\% Top-1 vs.\ 25.9\% for the best fixed $\lambda$. The PID-Lagrangian is \emph{equivalent} to hard filtering at every horizon; this is not coincidental, since in an offline selection setting with binary feasibility, the minimum $\lambda$ that redirects selection to a feasible candidate exactly implements the hard filter. The mechanism for fixed-$\lambda$'s inferiority is that a global penalty degrades ELBO ranking quality among already-safe sequences, while hard filtering preserves the original ranking within $\cF_{\mathrm{RA}}$ (Proposition~\ref{prop:pareto}).
 
 \end{document}

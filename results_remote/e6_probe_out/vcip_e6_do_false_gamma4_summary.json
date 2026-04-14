@@ -1,0 +1,37 @@
+{
+  "baseline": "VCIP_e6_do_false",
+  "dataset": "cancer_sim_cont",
+  "gamma": 4,
+  "seeds": [
+    10,
+    101,
+    1010,
+    10101,
+    101010
+  ],
+  "rho_signed_mean": -1.109495056559533,
+  "rho_signed_std": 0.3101110058344513,
+  "rho_signed_values": [
+    -1.4113022634419148,
+    -1.2417935927397588,
+    -1.3019298020602854,
+    -1.059802185847886,
+    -0.5326474387078197
+  ],
+  "per_patient_wrong_sign_frac_mean": 1.0,
+  "per_patient_wrong_sign_frac_values": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "kl_mean_across_seeds": 3.249926672943884e-05,
+  "wrong_sign_seed_count": 5,
+  "comparison_original_vcip_gamma4": {
+    "rho_signed_mean": 0.9837,
+    "rho_signed_std": 0.4257,
+    "per_patient_wrong_sign_frac_mean_from_PHASE1_MEMO": 0.95,
+    "kl_mean": 3.8e-05
+  }
+}

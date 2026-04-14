@@ -1,0 +1,26 @@
+{
+  "baseline": "RMSN",
+  "dataset": "cancer_sim_cont",
+  "gamma": 4,
+  "seed": 1010,
+  "tau": 6,
+  "max_patients": 100,
+  "rho": {
+    "rho_unsigned": 0.7588444347780678,
+    "rho_signed": 0.7588444347780678,
+    "decoded_mean_diff": -1.4574521329110341,
+    "oracle_mean_diff": -1.9206204409172238,
+    "per_patient_median_signed": 0.6009113271871176,
+    "per_patient_wrong_sign_frac": 0.2,
+    "n_patients": 100
+  },
+  "delta_y": {
+    "delta_y_mean": 1.1692791958441303e-05,
+    "delta_y_std": 2.1783703665923365e-05,
+    "delta_y_median": 3.363992527338352e-06,
+    "Y_var": 0.704551637172699,
+    "n_patients": 100,
+    "n_pairs_per_patient": 50
+  },
+  "elapsed_sec": 509.1931354999542
+}

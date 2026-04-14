@@ -1,0 +1,18 @@
+{
+  "baseline": "RMSN",
+  "gamma": 4,
+  "seeds": [
+    10,
+    101,
+    1010,
+    10101,
+    101010
+  ],
+  "rho_signed_mean": 0.9045777644909976,
+  "rho_signed_std": 0.5110320123995665,
+  "median_signed_across_seeds": 0.6009113271871176,
+  "mean_wrong_sign_frac_across_seeds": 0.2642857142857143,
+  "delta_y_mean": 6.341545752054722e-05,
+  "delta_y_std": 5.465364354151486e-05,
+  "wrong_sign_seed_count": 0
+}
