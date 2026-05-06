@@ -1,0 +1,20 @@
+# Reach-avoid probe configuration.
+#
+# Default thresholds calibrated against the synthetic tumor-growth
+# simulator shipped in this supplement (see data/synthetic.py). For real
+# datasets, target_upper / safety_state_upper should be set from
+# clinically meaningful percentiles of the outcome distribution.
+
+reach_avoid:
+  target_upper: 3.0          # ~p75 terminal state on the synthetic sim
+  safety_state_upper: 12.0   # ~p95 state at any step
+  safety_treatment_upper: 5.0  # ~p95 cumulative treatment dose
+  kappa: 10.0                # sigmoid hardness for soft indicators
+  threshold: 0.5             # verdict cut on exp(J_RA)
+
+# Optional disentanglement regularizer weights (used during training of
+# the counterfactual predictor; demo uses defaults below).
+training:
+  lambda_terminal: 1.0
+  lambda_intermediate: 0.5
+  lambda_disent: 0.1

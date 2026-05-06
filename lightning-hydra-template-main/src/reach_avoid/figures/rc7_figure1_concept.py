@@ -158,9 +158,9 @@ def panel_b_probe_and_audit(ax):
     binary probe box in the middle, audit row at the bottom — all connected
     by straight vertical arrows so no diagonal lines are drawn."""
     ax.set_title(r"(b) Binary directional probes + cross-$\gamma$ audit",
-                 pad=10)
+                 pad=8)
     ax.set_xlim(0, 10)
-    ax.set_ylim(0, 11)
+    ax.set_ylim(0, 8.0)
     ax.set_aspect("auto")
     ax.set_xticks([])
     ax.set_yticks([])
@@ -172,14 +172,14 @@ def panel_b_probe_and_audit(ax):
     cx_right = 7.3     # signed-effect mini-panel center x
     cx_mid = 5.0       # binary probe box and audit row center x
 
-    # Vertical centers for the three rows
-    row_top = 8.5      # mini-panels (top row)
-    row_mid = 4.7      # binary probe box (middle row)
-    row_bot = 1.6      # cross-γ audit row (bottom)
+    # Vertical centers for the three rows (compact layout)
+    row_top = 6.4      # mini-panels (top row)
+    row_mid = 3.5      # binary probe box (middle row)
+    row_bot = 1.0      # cross-γ audit row (bottom)
 
     # ===== Stage 1a (top-left): reach-avoid feasibility mini-panel =====
     # Header strip + drawing area inside one outer rectangle.
-    rx, rw, rh = cx_left, 4.0, 3.4
+    rx, rw, rh = cx_left, 4.0, 2.4
     cy_top = row_top  # for backward compatibility with subsequent calculations
     panel_top = row_top + rh / 2
     panel_bot = row_top - rh / 2
@@ -246,7 +246,7 @@ def panel_b_probe_and_audit(ax):
             style="italic")
 
     # ===== Stage 1b (top-right): signed effect-size mini-panel =====
-    sx, sw, sh = cx_right, 4.0, 3.4
+    sx, sw, sh = cx_right, 4.0, 2.4
     cy_bot = row_top  # both mini-panels share the top row vertically
     s_panel_top = row_top + sh / 2
     s_panel_bot = row_top - sh / 2
@@ -295,19 +295,19 @@ def panel_b_probe_and_audit(ax):
             style="italic", fontweight="bold")
 
     # ===== Stage 2 (middle row): shared binary probe box =====
-    bx, by, bw, bh = cx_mid, row_mid, 4.2, 1.5
+    bx, by, bw, bh = cx_mid, row_mid, 4.2, 1.1
     draw_box(ax, bx, by, bw, bh,
              "Binary probe\n$B(\\bar a) \\in \\{0,1\\}$",
              color=COL_DARKGRAY, fontsize=11.0)
     # Side caption to the LEFT of the box (instead of below) so the vertical
     # arrow from box → audit row has a clean centerline path.
-    ax.text(bx - bw / 2 - 0.25, by + 0.18,
+    ax.text(bx - bw / 2 - 0.25, by + 0.10,
             "set coarsening",
-            ha="right", va="center", fontsize=9, color=COL_DARKGRAY,
+            ha="right", va="bottom", fontsize=9, color=COL_DARKGRAY,
             style="italic")
-    ax.text(bx - bw / 2 - 0.25, by - 0.22,
-            "(Thm.~1: robust to\nvariational error)",
-            ha="right", va="center", fontsize=8, color=COL_GRAY,
+    ax.text(bx - bw / 2 - 0.25, by - 0.10,
+            "(Thm. 1: robust to\nvariational error)",
+            ha="right", va="top", fontsize=8, color=COL_GRAY,
             multialignment="right")
 
     # Arrows: both top-row mini-panels → binary probe box.
@@ -322,7 +322,7 @@ def panel_b_probe_and_audit(ax):
                se_arrow_x, by + bh / 2 + 0.05, label="")
 
     # ===== Stage 3 (bottom row): cross-γ audit row =====
-    cell_w, cell_h = 0.85, 0.85
+    cell_w, cell_h = 0.70, 0.70
     gap = 0.18
     n_cells = 4
     total_w = n_cells * cell_w + (n_cells - 1) * gap
@@ -351,13 +351,13 @@ def panel_b_probe_and_audit(ax):
     # box's side caption above) instead of below the row, for visual
     # consistency.
     leftmost_cell_left_edge = gx0 - cell_w / 2
-    ax.text(leftmost_cell_left_edge - 0.30, row_bot + 0.18,
+    ax.text(leftmost_cell_left_edge - 0.30, row_bot + 0.10,
             r"audit at every $\gamma$",
-            ha="right", va="center", fontsize=9, color=COL_DARKGRAY,
+            ha="right", va="bottom", fontsize=9, color=COL_DARKGRAY,
             style="italic")
-    ax.text(leftmost_cell_left_edge - 0.30, row_bot - 0.22,
-            "(Thm.~2: bounded\nconfounding drift)",
-            ha="right", va="center", fontsize=8, color=COL_GRAY,
+    ax.text(leftmost_cell_left_edge - 0.30, row_bot - 0.10,
+            "(Thm. 2: bounded\nconfounding drift)",
+            ha="right", va="top", fontsize=8, color=COL_GRAY,
             multialignment="right")
 
     # Arrow Stage 2 → Stage 3 (straight vertical down from probe box)
@@ -367,17 +367,17 @@ def panel_b_probe_and_audit(ax):
 
 
 def main():
-    fig, axes = plt.subplots(1, 2, figsize=(13.0, 6.5),
+    fig, axes = plt.subplots(1, 2, figsize=(13.0, 3.6),
                              gridspec_kw={"width_ratios": [1.0, 1.4]})
     panel_a_single_gamma_trap(axes[0])
     panel_b_probe_and_audit(axes[1])
 
-    plt.tight_layout(pad=1.2)
+    plt.tight_layout(pad=0.8)
 
     out_dir = os.path.dirname(os.path.abspath(__file__))
     pdf_path = os.path.join(out_dir, "rc7_figure1_concept.pdf")
     png_path = os.path.join(out_dir, "rc7_figure1_concept.png")
-    fig.savefig(pdf_path, bbox_inches="tight")
+    fig.savefig(pdf_path, dpi=300, bbox_inches="tight")
     fig.savefig(png_path, dpi=300, bbox_inches="tight")
     print(f"wrote {pdf_path}")
     print(f"wrote {png_path}")
